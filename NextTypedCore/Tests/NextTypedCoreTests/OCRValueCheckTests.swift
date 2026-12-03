@@ -1,14 +1,14 @@
 import Testing
 @testable import NextTypedCore
 
-/// The OCR↔AX value-check — the gate that keeps the focused-doc prompt slot
-/// filled by `windowContext` XOR the OCR fill, never both.
+/// The OCR↔AX value-check — the gate that keeps the focused-doc prompt slot filled by
+/// `windowContext` XOR the OCR fill, never both.
 @Suite struct OCRValueCheckTests {
 
     @Test func axBlindSurfaceGetsTheWholeOCRRead() {
         // Case (A), OCR's reason to exist: Mail's WebKit compose body exposes nothing to AX.
         let ocr = """
-        Dear Robin,
+        Dear Sam,
         Thanks for the detailed write-up on the caret geometry work.
         Could you send the benchmark numbers before Friday?
         """
@@ -22,7 +22,7 @@ import Testing
 
     @Test func fullyRedundantOCRIsSuppressed() {
         // AX already sees this window — injecting the pixels too would double-feed the focused
-        // window's own text (the acceptance drop offline measurements showed).
+        // window's own text (the eval/FINDINGS.md B crater).
         let text = """
         The quick brown fox jumps over the lazy dog.
         A second line of the very same document.
@@ -77,8 +77,8 @@ import Testing
     }
 }
 
-/// The OCR-time pattern scrub — defence-in-depth for the browser-credential
-/// residual the structural guards cannot reach.
+/// The OCR-time pattern scrub — defence-in-depth for the browser-credential residual the
+/// structural guards cannot reach.
 @Suite struct SensitiveTextScrubTests {
 
     @Test func dropsLuhnValidCardNumbers() {
@@ -128,7 +128,7 @@ import Testing
     }
 
     @Test func leavesOrdinaryProseUntouched() {
-        let text = "Dear Robin,\nThe review is done — ADR-0041 is finalised.\nBest, Claude"
+        let text = "Dear Sam,\nThe review is done — draft 41 is finalised.\nBest, Claude"
         #expect(SensitiveTextScrub.scrub(text) == text)
     }
 

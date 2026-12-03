@@ -1,7 +1,6 @@
-/// Where NextTyped cannot fully work, and why. One table for two readers: the Setup pane's
-/// "Where it works" list and the reason line under an app in Settings -> Apps, so the two never
-/// disagree. An app without evidence has no entry and shows no reason (a host is never listed on a
-/// guess).
+/// Where NextTyped cannot fully work, and why. One table for two readers: the Setup pane's "Where
+/// it works" list and the reason line under an app in Settings -> Apps, so the two never disagree.
+/// An app without evidence has no entry and shows no reason (a host is never listed on a guess).
 public struct CoverageLimit: Equatable, Sendable {
     public enum Mode: Equatable, Sendable {
         /// The app shows no text through Accessibility (Mail's compose body).

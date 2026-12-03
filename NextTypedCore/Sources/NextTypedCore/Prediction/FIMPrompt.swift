@@ -1,5 +1,3 @@
-/// The **shape** of a mid-text (FIM) prompt, build item 5.
-///
 /// A FIM prompt is three pieces and three sentinels: the suffix `S` (caret → paragraph end, from
 /// `FIMSite`), the prefix `P` (text before the caret), and the `<fim_middle>` marker that opens the
 /// generation. What varies is the *order*:
@@ -12,11 +10,10 @@
 ///     caret and essentially the whole prompt re-prefills. The ticket's answer is to stop pretending
 ///     that is a reuse and force a rebuild, which ``Layout/reuseEligible`` reports.
 ///
-/// Which ordering ships is the eval's call (the offline probe), so both are built here rather than
+/// Which ordering ships is the eval's call (`eval/probe_fim.py`), so both are built here rather than
 /// one being hard-coded into the engine.
 ///
-/// **No prompt-front context on this path** (`windowContext`/reply/OCR/personalization): FIM v1 is
-/// limited to the local block. Those segments are the forward path's `PromptFront`.
+/// Those segments are the forward path's `PromptFront`.
 public enum FIMPrompt {
 
     /// The sentinel ordering of the assembled block.

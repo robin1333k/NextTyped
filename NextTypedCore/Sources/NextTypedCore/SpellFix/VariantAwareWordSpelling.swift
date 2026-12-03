@@ -28,7 +28,37 @@ public struct VariantAwareWordSpelling: WordSpelling {
         for variant in variants(of: language) where !(await base.isMisspelled(word, language: variant)) {
             return false
         }
-        return true
+        return await acceptedAsSharpSForm(word, language: language) ? false : true
+    }
+
+    /// With the Swiss variant on, German `Strasse` is right. When no installed `de_CH` dictionary
+    /// accepted it, the word is accepted if putting `ß` back for `ss` (every `ss`, or one of them)
+    /// gives a word the German dictionaries accept.
+    private func acceptedAsSharpSForm(_ word: String, language: String) async -> Bool {
+        guard spellingVariant() == .swissGerman, SpellLanguagePolicy.baseTag(of: language) == "de" else { return false }
+        for form in Self.sharpSForms(of: word) {
+            for variant in variants(of: language) where !(await base.isMisspelled(form, language: variant)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// The word with all `ss` as `ß`, then with each single `ss` as `ß` (and `SS` as `ẞ` in capitals).
+    static func sharpSForms(of word: String) -> [String] {
+        let sharp = word == word.uppercased() ? "ẞ" : "ß"
+        let lower = word == word.uppercased() ? "SS" : "ss"
+        let parts = word.components(separatedBy: lower)
+        guard parts.count > 1, parts.count <= 5 else { return [] }
+        var forms = [parts.joined(separator: sharp)]
+        if parts.count > 2 {
+            for i in 1..<parts.count {
+                var form = parts[0]
+                for j in 1..<parts.count { form += (j == i ? sharp : lower) + parts[j] }
+                forms.append(form)
+            }
+        }
+        return forms
     }
 
     public func guesses(for word: String, language: String) async -> [String] {
@@ -55,9 +85,10 @@ public struct VariantAwareWordSpelling: WordSpelling {
             switch spellingVariant() {
             case .british: wanted.append("en_GB")
             case .canadian: wanted.append("en_CA")
-            case .off: break
+            case .off, .swissGerman: break
             }
         }
+        if base == "de", spellingVariant() == .swissGerman { wanted.append("de_CH") }
         var result = [installedTag(base) ?? language]
         for tag in wanted {
             guard let match = installedTag(tag), !result.contains(match) else { continue }
@@ -78,7 +109,7 @@ public struct VariantAwareWordSpelling: WordSpelling {
             switch spellingVariant() {
             case .british: if let gb = installedTag("en_GB") { return gb }
             case .canadian: if let ca = installedTag("en_CA") { return ca }
-            case .off: break
+            case .off, .swissGerman: break
             }
         }
         let candidates = variants(of: language)

@@ -1,7 +1,6 @@
 import Testing
 @testable import NextTypedCore
 
-/// the surface verdict a predict run emits, and the order the menu-bar status line composes in.
 struct SurfaceStatusTests {
 
     // MARK: compose order (spec: paused, Accessibility, model, global off, app off, quiet, secure, chrome,

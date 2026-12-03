@@ -53,8 +53,9 @@ public enum MoveToApplicationsPolicy {
         let path = bundlePath
         if path.contains("/AppTranslocation/") { return .translocated }
         // Developer paths come before /Volumes/, so a dev build on an external volume is not offered.
+        // `/Build/Products/` is where xcodebuild puts a product under any derived-data folder.
         if path.contains("/DerivedData/") || path.contains("/build/") || path.contains("/.worktrees")
-            || path.contains("/Library/Caches/NextTyped/derived/") { return .developer }
+            || path.contains("/Build/Products/") { return .developer }
         if path.hasPrefix("/Volumes/") { return .diskImage }
         if path.hasPrefix("/Applications/") || path.hasPrefix(home + "/Applications/") { return .applications }
         if path.hasPrefix(home + "/Downloads/") { return .downloads }
@@ -76,7 +77,7 @@ public enum MoveToApplicationsPolicy {
         switch originClass {
         case .downloads: return .trash
         case .diskImage:
-            let parts = originPath.split(separator: "/", omittingEmptySubsequences: true)  // ["Volumes", name,...]
+            let parts = originPath.split(separator: "/", omittingEmptySubsequences: true)  // ["Volumes", name, ...]
             guard volumeIsDiskImage, parts.count >= 2, parts[0] == "Volumes" else { return .leave }
             return .eject(volume: "/Volumes/" + parts[1])
         case .translocated, .applications, .developer, .other: return .leave

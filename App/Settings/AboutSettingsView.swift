@@ -42,6 +42,8 @@ struct Acknowledgement: Identifiable {
 /// and the acknowledgements the app owes.
 struct AboutSettingsView: View {
     @State private var showingLicences = false
+    @State private var confirmingReset = false
+    @EnvironmentObject private var coordinator: AppCoordinator
     @ObservedObject private var updater = UpdateController.shared
 
     private var version: String {
@@ -106,6 +108,16 @@ struct AboutSettingsView: View {
                     Spacer(minLength: 8)
                     Button("Export...") { DiagnosticsExporter.exportWithSavePanel() }
                 }
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reset all settings")
+                        Text("Every switch, picker, per-app choice, website rule and shortcut goes back to its default.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Reset...") { confirmingReset = true }
+                }
             } header: {
                 Text("Support")
             } footer: {
@@ -141,6 +153,13 @@ struct AboutSettingsView: View {
         }
         .formStyle(.grouped)
         .onAppear { updater.refreshAutomaticChecks() }
+        .confirmationDialog("Reset all settings?", isPresented: $confirmingReset, titleVisibility: .visible) {
+            Button("Reset settings", role: .destructive) { coordinator.resetAllSettings() }
+            Button("Cancel", role: .cancel) { coordinator.noteSettingsResetCancelled() }
+        } message: {
+            Text("This resets switches, pickers, per-app choices, website rules and shortcuts. "
+                + "It keeps your never-suggest list, what NextTyped has learned, your statistics and the model files.")
+        }
         .sheet(isPresented: $showingLicences) {
             LicencesSheet(isPresented: $showingLicences)
         }

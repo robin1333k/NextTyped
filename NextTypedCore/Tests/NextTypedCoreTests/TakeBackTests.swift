@@ -1,8 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// A suggestion the user accepted and then removed again is not offered again at that caret.
-/// Driven through the reducer's events only, with literal contexts.
+/// A suggestion the user accepted and then removed again is not offered again at that caret. Driven
+/// through the reducer's events only, with literal contexts.
 @Suite struct TakeBackTests {
 
     private let caretAtEnd = CaretFacts(hasTextToRight: false)
@@ -29,7 +29,7 @@ import Testing
     @Test func aWordAcceptedWithTabAndDeletedIsNotOfferedAgain() {
         var s = SuggestionSession()
         show(" liebe Leute", at: "Guten Morgen", in: &s)
-        #expect(s.interceptKey(.tab).1 == [.insert(" liebe")])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" liebe")])
         _ = s.handle(.hostEcho)
         _ = s.handle(.caretMove)   // the backspace run
 
@@ -58,11 +58,11 @@ import Testing
     @Test func eachOfThreeChainedAcceptsIsRefusedAtItsOwnPrefixOnTheWayBack() {
         var s = SuggestionSession()
         show(" liebe Leute heute", at: "Guten Morgen", in: &s)
-        #expect(s.interceptKey(.tab).1 == [.insert(" liebe")])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" liebe")])
         _ = s.handle(.hostEcho)
-        #expect(s.interceptKey(.tab).1 == [.insert(" Leute")])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" Leute")])
         _ = s.handle(.hostEcho)
-        #expect(s.interceptKey(.tab).1 == [.insert(" heute"), .present(.none)])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" heute"), .present(.none)])
         _ = s.handle(.hostEcho)
 
         _ = s.handle(.caretMove)
@@ -83,7 +83,7 @@ import Testing
         show(" liebe Leute", at: "Guten Morgen", in: &s)
         for character in " liebe" { _ = s.handle(.typed(String(character))) }
         _ = s.handle(.hostEcho)
-        #expect(s.interceptKey(.tab).1 == [.insert(" Leute"), .present(.none)])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" Leute"), .present(.none)])
         _ = s.handle(.caretMove)
 
         #expect(predict(" Leute", at: "Guten Morgen liebe", in: &s)
@@ -178,8 +178,8 @@ import Testing
 
     // MARK: Criterion 7: an undo that removes exactly T
 
-    /// After ⌘Z (a `.caretMove`) the context is `P` with nothing to the right. The caret-move
-    /// predict replays the cached suggestion (same prompt inputs), and the replay passes the gate too.
+    /// After ⌘Z (a `.caretMove`) the context is `P` with nothing to the right. The caret-move predict
+    /// replays the cached suggestion (same prompt inputs), and the replay passes the gate too.
     @Test func anUndoThatRemovesTheAcceptedTextIsATakeBackOnTheReplay() {
         var s = SuggestionSession()
         show(" liebe Leute", at: "Guten Morgen", in: &s)
@@ -198,7 +198,7 @@ import Testing
     @Test func anAcceptThatConsumesThePrecedingSpaceRecordsNoAnchor() {
         var s = SuggestionSession()
         show(". Es ist", at: "Es war Winter ", in: &s)
-        #expect(s.interceptKey(.tab).1 == [.replace(charactersBack: 1, with: ".")])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.replace(charactersBack: 1, with: ".")])
         _ = s.handle(.hostEcho)
         _ = s.handle(.caretMove)
 

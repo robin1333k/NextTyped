@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the Settings Apps pane lists and how it words each row. Pure: the App resolves
-/// bundle IDs to names and icons through `NSWorkspace` and hands the results in.
+/// What the Settings Apps pane lists and how it words each row. Pure: the App resolves bundle IDs
+/// to names and icons through `NSWorkspace` and hands the results in.
 public enum AppListing {
     /// A bundle ID and display name resolved by the caller.
     public struct Source: Equatable, Sendable {

@@ -8,16 +8,13 @@ import Foundation
 /// AX `windowContext` harvested from that same window.
 ///
 ///   - heavy overlap ⇒ **redundant** — AX already sees it; injecting the pixels would double-feed the
-///     focused window's own text, the documented acceptance crater (offline measurements);
+///     focused window's own text, the documented acceptance crater (`eval/FINDINGS.md` B);
 ///   - partial overlap ⇒ inject only the **net-new remainder** (AX-partial);
 ///   - no overlap ⇒ inject the OCR text (AX-blind).
 ///
-/// The `focusedDoc` prompt slot is filled by `windowContext` **XOR** this fill, never both — the
-/// exclusivity the prompt relies on is produced *here*, not asserted downstream.
-///
 /// Comparison is **line-wise**, not substring-wise: OCR reflows and re-punctuates text, so a whole-string
 /// `contains` would almost always report "disjoint" and defeat the guard. Lines are normalised
-/// (case-folded, whitespace-collapsed, punctuation-stripped) so "Dear Anna," and "Dear Anna" match.
+/// (case-folded, whitespace-collapsed, punctuation-stripped) so "Dear Sam," and "Dear Sam" match.
 public enum OCRValueCheck {
     /// Fraction of OCR lines that must already appear in the AX text before the whole OCR fill is
     /// judged redundant. Deliberately well below 1.0: OCR misreads a few lines on any real screen, so

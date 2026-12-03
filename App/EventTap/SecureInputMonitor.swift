@@ -4,8 +4,8 @@ import IOKit
 import NextTypedCore
 
 /// Polls `IsSecureEventInputEnabled()` once a second and reports the transitions of Core's
-/// `SecureInputTracker` (CT-47). While the flag is on, another app's hold blinds our
-/// event tap, so the coordinator shows a menu notice and hides the ghost.
+/// `SecureInputTracker` (CT-47). While the flag is on, another app's hold blinds our event tap, so the
+/// coordinator shows a menu notice and hides the ghost.
 ///
 /// The IORegistry key `kCGSSessionSecureInputPID` outlives the hold, so it is read only while the flag
 /// is on; the tracker takes the read as a closure and never calls it otherwise.

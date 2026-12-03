@@ -4,18 +4,15 @@
 /// safety cap (≈8 words / 60 chars) already bounds it — rather than discarding everything past the
 /// visible cap as it used to (`trimToWords(…, max: 5)`). Only the first few words are *painted*; the
 /// rest stay buffered so `Tab` peels them off word-by-word with **no re-inference**, and as the buffer
-/// shrinks this window slides forward to reveal the once-hidden words (the old "≤5 words" cap now
-/// describes this display window, not the buffer).
+/// shrinks this window slides forward to reveal the once-hidden words (not the buffer).
 ///
 /// `windowed` returns a **true prefix** of the buffer (exact leading space and internal spacing
 /// preserved, no trailing gap) — so what's shown is exactly the first characters `Tab` will insert.
 /// Whitespace is the only word boundary, so English and German behave identically (no hardcoded
 /// English — same rule as `WordTokenizer`).
 public enum DisplayWindow {
-    /// Default visible window size — the earlier display cap, now the middle step of the user-facing
-    /// **Short / Medium / Long** setting (`CompletionLength`). Derived
-    /// from that enum rather than repeated, so the number lives in exactly one place; the live value
-    /// is threaded in by `AcceptanceStateMachine`, which holds the user's choice.
+    /// Derived from that enum rather than repeated, so the number lives in exactly one place; the
+    /// live value is threaded in by `AcceptanceStateMachine`, which holds the user's choice.
     public static let defaultMaxWords = CompletionLength.default.maxWords
 
     /// The first `maxWords` whitespace-delimited words of `text`, as a prefix of `text`.

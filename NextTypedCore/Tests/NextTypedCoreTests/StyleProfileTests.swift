@@ -19,7 +19,7 @@ import Testing
         #expect(!profile.isEmpty)
     }
 
-    // MARK: Segmentation (the own-inserted stream is cut with ClauseStop)
+    // MARK: Segmentation
 
     @Test func segmentsTheOwnInsertedStreamIntoClauses() {
         let parts = StyleProfile.segment("Ich habe das Ticket geschlossen. Die Review ist durch!")
@@ -154,8 +154,6 @@ import Testing
     }
 
     @Test func countsTermsEvenWhenTheSentenceItselfIsDedupedAway() {
-        // a repeated sign-off contributes its *voice* once but its *frequency* every time —
-        // that split is the whole reason the term table exists alongside the exemplars.
         var profile = StyleProfile()
         profile.ingest(ownText: "Viele Grüße aus Hamburg heute.")
         profile.ingest(ownText: "Viele Grüße aus Hamburg heute.")

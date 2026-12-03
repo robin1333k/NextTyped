@@ -4,13 +4,9 @@ import Testing
 @Suite struct FIMAcceptTests {
     // MARK: The `middle|S` join (build item 9)
     //
-    // NOTE — the ticket words this as "suppress the trailing space". That wording describes
-    // the *stated* form; the **realized** form in this codebase is leading-space-preserving
-    // (`WordTokenizer.peelNextWord` keeps the gap in front of the word and nothing ever appends a
-    // trailing one — see `interiorAcceptCarriesItsOwnLeadingSpace`). So at a FIM site the hazard is the
-    // mirror image: the terminal accept lands flush against `S` and needs a separator ADDED. This suite
-    // pins both directions — add where a word would fuse, suppress where `S` already brings its own gap
-    // or opens with attaching punctuation.
+    // So at a FIM site the hazard is the mirror image: the terminal accept lands flush against `S` and
+    // needs a separator ADDED. This suite pins both directions — add where a word would fuse, suppress
+    // where `S` already brings its own gap or opens with attaching punctuation.
 
     @Test func addsASeparatorWhenTheLastWordWouldFuseWithTheSuffix() {
         // "Der Hund |über den Zaun." + middle "springt schnell": without this, the terminal accept
@@ -25,7 +21,6 @@ import Testing
     }
 
     @Test func suppressesBeforeAttachingPunctuation() {
-        // A stray space before terminal/closing punctuation is the stray-space typo class, right side.
         for suffix in [",", ".", "!", "?", ";", ":", ")", "]", "}", "»", "…", "”"] {
             #expect(FIMAccept.terminalJoin(accepted: " schnell", suffix: suffix) == "",
                     "expected no separator before \(suffix)")

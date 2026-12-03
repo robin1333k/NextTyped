@@ -1,13 +1,11 @@
-/// The engine warm-up: one throwaway forward
-/// predict of fixed text right after each model load, so the first real predict does not pay for the
-/// first-use Metal kernel builds. On the test machine the first predict after a load decoded at about four
-/// times the warm rate (2406 ms against a P50 of 314 ms for the next 23).
+/// The engine warm-up: one throwaway forward predict of fixed text right after each model load, so the
+/// first real predict does not pay for the first-use Metal kernel builds.
 ///
 /// The engine runs it after every `.ready` load event: the launch load, a reload after an unload, a
 /// retry and a reload from the model picker. Its result is discarded and never reaches the session, so
-/// nothing is shown and nothing counts in the statistics. A real predict cancels it (single
-/// slot), and the engine drops the KV-cache it built, so the next prompt starts from the same empty
-/// cache as without the warm-up.
+/// nothing is shown and nothing counts in the statistics. A real predict cancels it, and the engine
+/// drops the KV-cache it built, so the next prompt starts from the same empty cache as without the
+/// warm-up.
 public enum EngineWarmUp {
     /// Whether this load event starts the warm-up. `enabled` is the `engineWarmUpEnabled` knob (on when
     /// absent), which exists for the enginebench A/B.
@@ -15,7 +13,7 @@ public enum EngineWarmUp {
         guard enabled else { return false }
         switch event {
         case .ready: return true
-        case .loadingStarted, .downloading, .loadingWeights, .failed, .diskTooSmall, .unloaded: return false
+        case .loadingStarted, .downloading, .loadingWeights, .failed, .diskTooSmall, .unloaded, .loadHold, .removed: return false
         }
     }
 

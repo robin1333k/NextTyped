@@ -1,9 +1,9 @@
 import Testing
 @testable import NextTypedCore
 
-/// The secret-pattern half of the OCR-time pattern scrub (amendment 2026-10-28):
-/// credential assignments, `export` secrets, PEM private keys, vendor key prefixes, JWTs and URL
-/// credentials. Every pattern has a literal true positive and a literal near miss.
+/// The secret-pattern half of the OCR-time pattern scrub (amendment 2026-10-28): credential
+/// assignments, `export` secrets, PEM private keys, vendor key prefixes, JWTs and URL credentials.
+/// Every pattern has a literal true positive and a literal near miss.
 ///
 /// Vendor-shaped inputs are assembled from two literal halves (`"sk_" + "live_…"`). The halves keep
 /// GitHub's push protection from reading the test file as a leaked secret; the expected outputs stay
@@ -219,12 +219,13 @@ import Testing
 
     /// The clipboard scrubs a head of up to 2400 characters on the typing path. An identifier pattern
     /// with nested repetitions took 0.71 s on 1800 characters of `password_` and grew cubically; the
-    /// bound here is generous for a loaded test machine and still two orders below that.
+    /// bound allows a machine under full build load (100 ms failed there at a load of 10) and stays
+    /// well below the 1.7 s the old pattern needs at this length.
     @Test(arguments: ["password_", "a_", "aB", "-token", "x"])
     func scrubsAPathological2400CharacterHeadQuickly(unit: String) {
         let text = String(repeating: unit, count: 2400 / unit.count) + ": x"
         let clock = ContinuousClock()
         let elapsed = clock.measure { _ = scrub(text) }
-        #expect(elapsed < .milliseconds(100), "\(unit): \(elapsed)")
+        #expect(elapsed < .milliseconds(500), "\(unit): \(elapsed)")
     }
 }

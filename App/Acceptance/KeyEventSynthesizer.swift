@@ -8,8 +8,8 @@ enum SyntheticEvent {
 }
 
 /// Inserts accepted text via **synthetic Unicode key events** so the host app's own
-/// text engine handles undo/cursor natively.
-/// NEVER uses AX `setValue` — that replaces the whole field.
+/// text engine handles undo/cursor natively. NEVER uses AX `setValue` — that
+/// replaces the whole field.
 @MainActor
 final class KeyEventSynthesizer {
     /// Type `text` at the caret.
@@ -20,6 +20,18 @@ final class KeyEventSynthesizer {
             guard let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: keyDown) else { continue }
             event.flags = []
             event.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: utf16)
+            event.setIntegerValueField(.eventSourceUserData, value: SyntheticEvent.magic)
+            event.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    /// Post a plain `Tab` to the host, tagged so our own tap lets it through. Used when an accepted word
+    /// did not land: the swallowed key goes back instead of being lost.
+    func postTab() {
+        guard let source = CGEventSource(stateID: .privateState) else { return }
+        for keyDown in [true, false] {
+            guard let event = CGEvent(keyboardEventSource: source, virtualKey: 48, keyDown: keyDown) else { continue }
+            event.flags = []
             event.setIntegerValueField(.eventSourceUserData, value: SyntheticEvent.magic)
             event.post(tap: .cgSessionEventTap)
         }

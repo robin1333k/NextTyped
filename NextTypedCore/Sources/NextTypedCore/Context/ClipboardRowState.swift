@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the Privacy row for clipboard context shows. The row must never look
-/// switched on while macOS blocks the read, so "on" and "blocked" are different states.
+/// What the Privacy row for clipboard context shows. The row must never look switched on while
+/// macOS blocks the read, so "on" and "blocked" are different states.
 public enum ClipboardRowState: Equatable, Sendable {
     case off
     case on

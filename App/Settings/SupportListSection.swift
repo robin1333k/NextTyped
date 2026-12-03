@@ -3,10 +3,8 @@ import SwiftUI
 
 /// "Where it works" — the Support list shown in Settings → Setup.
 ///
-/// The "works" and "bubble or line-sized" groups are static text: every entry restates a coverage fact that
-/// was verified at runtime. The "limited or off by default" group is built from
-/// `AppCoverageLimits` (Core), the same table the Apps pane reads its reason lines from, so the two never
-/// disagree. No host is listed on a guess.
+/// The "limited or off by default" group is built from `AppCoverageLimits` (Core), the same table the Apps
+/// pane reads its reason lines from, so the two never disagree. No host is listed on a guess.
 struct SupportListSection: View {
     private struct Entry: Identifiable {
         let host: String

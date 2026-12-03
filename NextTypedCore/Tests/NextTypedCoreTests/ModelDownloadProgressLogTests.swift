@@ -149,7 +149,6 @@ import Testing
 
     @Test func aFileWrittenToTheCacheMeansNetworkEvenWithoutAPartialFraction() {
         var log = ModelDownloadProgressLog()
-        // The case where the downloader reports only a finished fraction, yet bytes were fetched.
         _ = log.lineDue(fraction: 1.0, at: 1)
         #expect(log.byteSource(freshFileCount: 3) == .network)
         #expect(log.byteSource(freshFileCount: 0) == .cache)

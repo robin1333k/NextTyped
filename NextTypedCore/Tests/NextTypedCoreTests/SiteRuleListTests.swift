@@ -23,13 +23,13 @@ struct SiteRuleListTests {
     func addInvalid() {
         let start = SiteRuleList(rules: [rule("a.com")])
         let result = start.adding("exa mple.com")
-        #expect(result == .failure(.invalid))
+        #expect(result == .failure(.containsSpace))
         #expect(start.rules == [rule("a.com")])
     }
 
     @Test("an empty input is refused")
     func addEmpty() {
-        #expect(SiteRuleList(rules: []).adding("   ") == .failure(.invalid))
+        #expect(SiteRuleList(rules: []).adding("   ") == .failure(.empty))
     }
 
     @Test("adding an existing pattern switches it on and keeps one entry")
@@ -73,5 +73,63 @@ struct SiteRuleListTests {
         let list = SiteRuleList(rules: [rule("*.example.com")])
         #expect(list.hasRule(for: "docs.example.com"))
         #expect(!list.hasRule(for: "example.com"))
+    }
+}
+
+@Suite("Site rule input errors")
+struct SiteRuleInputErrorTests {
+    @Test("each refusal names its own problem", arguments: [
+        ("", SiteRuleInputError.empty),
+        ("exa mple.com", .containsSpace),
+        ("example.*.com", .misplacedWildcard),
+        ("*example.com", .misplacedWildcard),
+        ("*.", .noHost),
+        ("https://", .noHost),
+    ])
+    func reasons(input: String, expected: SiteRuleInputError) {
+        #expect(SiteRule.parse(pattern: input, enabled: true) == .failure(expected))
+    }
+
+    @Test("the messages are distinct and the space message says so")
+    func messages() {
+        let all: [SiteRuleInputError] = [.empty, .containsSpace, .misplacedWildcard, .noHost]
+        #expect(Set(all.map(\.message)).count == 4)
+        #expect(SiteRuleInputError.containsSpace.message == "A website cannot contain a space.")
+        #expect(SiteRuleInputError.misplacedWildcard.message == "Use * only at the start, as in *.example.com.")
+    }
+
+    @Test("a valid pattern parses to its rule")
+    func valid() {
+        #expect(SiteRule.parse(pattern: "https://www.Example.com/x", enabled: false)
+            == .success(SiteRule(pattern: "example.com", enabled: false)!))
+    }
+}
+
+@Suite("Remembered site")
+struct RememberedSiteTests {
+    private let claude = SurfaceIdentity(bundleID: "com.apple.Safari", host: "claude.ai")
+
+    @Test("a surface with a host replaces the memory")
+    func replaces() {
+        let next = SurfaceIdentity(bundleID: "com.apple.Safari", host: "example.com")
+        #expect(SiteHost.remembered(previous: claude, surface: next) == next)
+    }
+
+    @Test("a hostless field in the same app, such as the address bar, keeps the last site")
+    func keepsInSameApp() {
+        let bar = SurfaceIdentity(bundleID: "com.apple.Safari", host: nil)
+        #expect(SiteHost.remembered(previous: claude, surface: bar) == claude)
+    }
+
+    @Test("a hostless surface in another app forgets the site")
+    func forgetsOtherApp() {
+        let edit = SurfaceIdentity(bundleID: "com.apple.TextEdit", host: nil)
+        #expect(SiteHost.remembered(previous: claude, surface: edit) == nil)
+    }
+
+    @Test("with no earlier site a hostless surface stays hostless")
+    func noPrevious() {
+        let edit = SurfaceIdentity(bundleID: "com.apple.TextEdit", host: nil)
+        #expect(SiteHost.remembered(previous: nil, surface: edit) == nil)
     }
 }

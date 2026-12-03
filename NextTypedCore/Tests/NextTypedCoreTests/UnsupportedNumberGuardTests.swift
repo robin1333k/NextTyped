@@ -38,7 +38,7 @@ import Testing
     }
 
     @Test func trimsEnglishMonthNotInPrefix() {
-        let v = run(" on March the", after: "We will meet")
+        let v = run(" on March 2026", after: "We will meet")
         #expect(v.text == " on")
     }
 
@@ -66,6 +66,29 @@ import Testing
     @Test func lowercaseMayAndMarchAreOrdinaryWords() {
         #expect(run(" may go", after: "We").text == " may go")
         #expect(run(" march on", after: "They").text == " march on")
+    }
+
+    @Test func sentenceInitialMayIsNotAMonth() {
+        let v = run(" May I ask when it ships?", after: "Thanks for the update.")
+        #expect(v.text == " May I ask when it ships?")
+        #expect(v.action == nil)
+        let w = run(" Sure. May I add one point", after: "Okay")
+        #expect(w.text == " Sure. May I add one point")
+        #expect(w.action == nil)
+    }
+
+    @Test func sentenceInitialMarchAndAugustAreNotMonths() {
+        #expect(run(" March on, then.", after: "Ready?").action == nil)
+        #expect(run(" August is my brother.", after: "Hi.").action == nil)
+    }
+
+    @Test func capitalisedMonthBeforeANumberIsStillCutWithoutSupport() {
+        let may = run(" Sure. May 5 works", after: "Okay")
+        #expect(may.text == " Sure.")
+        #expect(may.action == .trimmed)
+        let march = run(" until March 2026 at the latest", after: "We wait")
+        #expect(march.text == " until")
+        #expect(march.action == .trimmed)
     }
 
     @Test func suppressesGhostThatIsOnlyANumber() {

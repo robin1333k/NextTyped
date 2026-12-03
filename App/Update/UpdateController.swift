@@ -2,12 +2,11 @@ import NextTypedCore
 import Foundation
 import Sparkle
 
-/// Owns the one `SPUStandardUpdaterController`.
+/// Owns the one `SPUStandardUpdaterController` (CT-69).
 ///
 /// The updater starts at launch only when `UpdaterStartPolicy` allows it, so a harness run or the fake
-/// engine never contacts a feed. What the check sends is fixed: one HTTPS GET of
-/// `SUFeedURL`, no query, no system profile, no identifier. Release builds read nothing from the
-/// environment (`HarnessEnvironment` ignores it there), so the policy gets an empty environment.
+/// engine never contacts a feed. Release builds read nothing from the environment
+/// (`HarnessEnvironment` ignores it there), so the policy gets an empty environment.
 @MainActor
 final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate {
     static let shared = UpdateController()
@@ -30,7 +29,7 @@ final class UpdateController: NSObject, ObservableObject, SPUUpdaterDelegate {
         UpdateChannel(storedValue: UserDefaults.standard.string(forKey: channelKey))
     }
 
-    /// Called once from `AppCoordinator.start()`. Logs `[update]: start...` or `[update]: skipped...`.
+    /// Called once from `AppCoordinator.start()`. Logs `[update]: start ...` or `[update]: skipped ...`.
     func start() {
         guard sparkle == nil else { return }
         let environment: [String: String]

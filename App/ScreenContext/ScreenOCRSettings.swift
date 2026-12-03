@@ -5,23 +5,29 @@ import Foundation
 /// `AppSettingsStore.policy`: the loop reads live, so a Settings write takes effect on the next pass
 /// with no extra wiring).
 struct ScreenOCRSettings: Sendable {
-    /// The Privacy-panel toggle. **Default false** — with it off, behaviour and
-    /// permissions are identical to today's Accessibility-only app.
+    /// The Privacy-panel toggle. **Default false** — with it off, behaviour and permissions are
+    /// identical to today's Accessibility-only app.
     var enabled: Bool
-    /// Bundle IDs the user switched off in the Apps pane. That switch means
-    /// **(a)+(b)** for OCR: no OCR while that app is focused, *and* excluded from every capture.
-    var disabledBundleIDs: Set<String>
+    /// Which apps OCR may read, following the Apps pane and its default mode. An app that is off for
+    /// suggestions means **(a)+(b)** for OCR: no OCR while it is focused, *and* excluded from every capture.
+    var appScope: OCRAppScope
 
-    init(enabled: Bool = false, disabledBundleIDs: Set<String> = []) {
+    init(enabled: Bool = false, appScope: OCRAppScope = .everywhere(except: [])) {
         self.enabled = enabled
-        self.disabledBundleIDs = disabledBundleIDs
+        self.appScope = appScope
     }
 
-    /// Bundle IDs whose windows are excluded from the capture itself (`SCContentFilter`
-    /// `excludingApplications`) — the **primary, structural** scrub-chain guard:
-    /// their pixels are never captured at all, which is cheaper and more reliable than painting
-    /// over rects afterwards. A starter list of credential holders; the user extends it by switching an
-    /// app off in the Apps pane.
+    /// True when OCR may run while this app is focused.
+    func permits(_ bundleID: String) -> Bool { appScope.permits(bundleID) }
+
+    /// True when this app's windows are left out of every capture: the credential denylist, or an app
+    /// the Apps pane keeps off.
+    func excludesFromCapture(_ bundleID: String) -> Bool {
+        Self.credentialBundleIDs.contains(bundleID) || appScope.excludesFromCapture(bundleID)
+    }
+
+    /// A starter list of credential holders; the user extends it by switching an app off in the Apps
+    /// pane.
     ///
     /// Deliberately overlaps `AppEnablementPolicy.defaultBlocklist` without reusing it: that list
     /// answers "do we complete *in* this app", this one answers "may we photograph it" — different
@@ -45,9 +51,4 @@ struct ScreenOCRSettings: Sendable {
         "com.apple.Wallet",
         "com.paypal.here",
     ]
-
-    /// Everything excluded from a capture: the credential denylist plus whatever the user switched off.
-    var excludedBundleIDs: Set<String> {
-        Self.credentialBundleIDs.union(disabledBundleIDs)
-    }
 }

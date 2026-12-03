@@ -1,10 +1,9 @@
 import Foundation
 
-/// **OCR-time pattern scrub** — the last guard in the scrub-chain, and the only
-/// one that can reach the residual the structural guards provably cannot: **credentials rendered inside
-/// a browser tab**. A bank page or a web password manager is not a separate bundle, so the pre-capture
-/// `excludingApplications` filter can't exclude it, and the AX secure-field subrole is rarely exposed
-/// for web content.
+/// **OCR-time pattern scrub** — the last guard in the scrub-chain, and the only one that can reach the
+/// residual the structural guards provably cannot: **credentials rendered inside a browser tab**. A bank
+/// page or a web password manager is not a separate bundle, so the pre-capture `excludingApplications`
+/// filter can't exclude it, and the AX secure-field subrole is rarely exposed for web content.
 ///
 /// This is deliberately **not** a "password detector" — a fragile one would give false confidence.
 /// It drops the highest-signal *numeric* offenders, cheaply and predictably:
@@ -14,16 +13,10 @@ import Foundation
 ///   - long bare digit runs (account/reference numbers),
 ///   - short numeric codes on a line that mentions Code / OTP / 2FA / TAN / Verification.
 ///
-/// It also drops secret-shaped text, from the vendors' published formats (see
-/// `SensitiveTextScrub+SecretPatterns.swift`): the value of a one-line credential assignment
-/// (password, token, secret, API key, Passwort, Kennwort and similar), the value of an `export` whose
-/// name contains KEY/TOKEN/SECRET/PASSWORD, PEM private key blocks, AWS/GitHub/Slack/Stripe/OpenAI/
-/// Anthropic/Google keys, JWTs, `user:pass@` in URLs and signed-URL signature parameters. The same scrub
-/// runs on clipboard context (`ClipboardContextPolicy`).
+/// The same scrub runs on clipboard context (`ClipboardContextPolicy`).
 ///
-/// What it does not catch is documented, not hidden (the Privacy panel discloses
-/// it). The honest framing: OCR text is local-only and never persisted or transmitted, so the harm from
-/// a residual is a sensitive token briefly entering the *local* prompt — not exfiltration.
+/// The honest framing: OCR text is local-only and never persisted or transmitted, so the harm from a
+/// residual is a sensitive token briefly entering the *local* prompt — not exfiltration.
 public enum SensitiveTextScrub {
     /// Keywords that mark a line as carrying a one-time code. Includes the German TAN, since the user
     /// writes DE and German banking UIs say "TAN" where EN says "OTP".

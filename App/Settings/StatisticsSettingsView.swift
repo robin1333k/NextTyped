@@ -2,7 +2,7 @@ import AppKit
 import NextTypedCore
 import SwiftUI
 
-/// Statistics pane — what NextTyped actually counted: **words
+/// Statistics pane: what NextTyped actually counted: **words
 /// accepted** per day and per app, and a **measured** typing rate.
 ///
 /// What is deliberately *not* here is a "≈ time saved" figure. It cannot be measured, only computed by
@@ -11,8 +11,8 @@ import SwiftUI
 /// keystrokes-per-minute row is its honest replacement, and it stays blank until enough typing has been
 /// seen to state a rate.
 ///
-/// This view is also the transparency surface for the store behind it: everything kept is
-/// visible here, and the reset below deletes it.
+/// This view is also the transparency surface for the store behind it: everything kept is visible here,
+/// and the reset below deletes it.
 struct StatisticsSettingsView: View {
     @EnvironmentObject private var coordinator: AppCoordinator
 
@@ -65,7 +65,8 @@ struct StatisticsSettingsView: View {
             title: "Delete statistics",
             isEnabled: isEnabled,
             confirmTitle: "Delete all statistics?",
-            confirmMessage: "The counts are removed from this Mac. Counting starts again from zero."
+            confirmMessage: "The counts are removed from this Mac. Counting starts again from zero.",
+            confirmButtonTitle: "Delete"
         ) {
             Task {
                 await coordinator.resetUsageStatistics()
@@ -91,6 +92,21 @@ struct StatisticsSettingsView: View {
             }
         }
 
+        Section("Quality of suggestions") {
+            SettingsValueRow(title: "Kept after 30 s",
+                             value: totals.keptSharePercent.map { "\($0) %" } ?? "not measured yet",
+                             monospacesDigits: true)
+            SettingsValueRow(title: "Share of your text from suggestions",
+                             value: totals.suggestedSharePercent.map { "\($0) %" } ?? "no text yet",
+                             monospacesDigits: true)
+            SettingsValueRow(title: "Suggestions in the middle of a word",
+                             value: "\(totals.acceptedMidWord) accepted of \(totals.shownMidWord) shown",
+                             monospacesDigits: true)
+            SettingsValueRow(title: "Suggestions after a word",
+                             value: "\(totals.acceptedBoundary) accepted of \(totals.shownBoundary) shown",
+                             monospacesDigits: true)
+        }
+
         Section("Last \(Self.chartDays) days") {
             DailyWordsChart(series: statistics.series(endingAt: today, count: Self.chartDays))
                 .frame(height: 120)
@@ -114,7 +130,7 @@ struct StatisticsSettingsView: View {
         Section { } footer: { footer }
     }
 
-    /// today's accepted words next to the menu-bar icon. Absent key means on.
+    /// Absent key means on.
     private var menuBarSection: some View {
         Section("Menu bar") {
             SettingsToggleRow(

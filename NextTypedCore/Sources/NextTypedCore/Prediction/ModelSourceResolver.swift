@@ -2,14 +2,14 @@
 ///
 /// Two sources: the developer's local `~/Models/…` directory (offline dev loop, no download) and a
 /// Hugging Face repo the app downloads on first run. Kept as a **pure decision** in Core so the
-/// dev-override precedence is unit-testable with no filesystem or MLX — the engine only
-/// executes the choice.
+/// dev-override precedence is unit-testable with no filesystem or MLX — the engine only executes
+/// the choice.
 public enum ModelSource: Equatable, Sendable {
     /// Load from the hard-coded local `~/Models/…` directory (developer machine).
     case localDirectory
     /// Download + load from the given Hugging Face repo id at the given revision
     /// (`ModelConfiguration(id:revision:)`). The revision is a full commit SHA for the shipping models
-    /// and `main` for a developer override.
+    /// and `main` for a developer override (pinned revision).
     case hubDownload(repoId: String, revision: String)
 }
 
@@ -46,8 +46,8 @@ extension ModelSourceResolver {
 /// The forward model the app ships with.
 ///
 /// The default is **Qwen3.5-4B-Base**, self-quantized to MLX 6-bit, loaded from `~/Models/` when that
-/// copy exists. A machine that has only the 2B copy loads the 2B and does not download the 4B.
-/// A machine with no local copy downloads the **4B** from the Hub.
+/// copy exists. A machine that has only the 2B copy loads the 2B and does not download the 4B. A
+/// machine with no local copy downloads the **4B** from the Hub.
 public enum ShippingModel {
     /// Local model folders, tried in order. Home-relative, or absolute when they start with `/`.
     public static let localDirectories = [
@@ -61,13 +61,13 @@ public enum ShippingModel {
 
     /// The commit of ``hubRepoId`` that new installs download (full 40-character SHA, read from the Hub
     /// API field `sha` on 2026-10-28). A push to the repo does not change what a new install runs.
-    /// **Moving the pin is a code change in a PR**: re-read the SHA,
-    /// change this constant, and say why in the PR.
+    /// **Moving the pin is a code change in a PR**: re-read the SHA, change this constant, and say why
+    /// in the PR.
     public static let hubRevision = "dd2480929d3e6ed72fc4f48f10b1ed05122e6489"
 
-    /// The FIM model repo (default-off). It is **not hosted yet**: the Hub returns no `sha`
-    /// for it, so there is nothing to pin and the revision stays `main`. Pin it in the PR that uploads
-    /// the weights.
+    /// The FIM model repo (default-off). It is **not hosted yet**: the Hub returns no `sha` for it, so
+    /// there is nothing to pin and the revision stays `main`. Pin it in the PR that uploads the
+    /// weights.
     public static let fimHubRepoId = "Robin1333k/Qwen3-1.7B-MLX-6bit"
     public static let fimHubRevision = "main"
 

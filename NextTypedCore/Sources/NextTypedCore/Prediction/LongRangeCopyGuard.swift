@@ -1,6 +1,6 @@
 /// The hard bar on **verbatim recombination** — the ghost reproducing a passage from further up the
-/// same document, often re-attributed. Sibling to `RunningThoughtGate`, applied
-/// immediately after it and likewise **outside** the `SuggestionValueGate` chokepoint.
+/// same document, often re-attributed. Sibling to `RunningThoughtGate`, applied immediately after it
+/// and likewise **outside** the `SuggestionValueGate` chokepoint.
 ///
 /// The field defect: `" Sie war sehr froh darüber, dass sie jetzt Zugang zu so einer Marke haben"` —
 /// near-word-for-word the *Maja* paragraph higher up in the note, under a different participant's
@@ -13,9 +13,8 @@
 /// **Reference text = the whole of `TypingContext.textBeforeCaret`, uncapped.** Not the prompt front
 /// (a guard against the front catches 0 of 114 copied words — the attractor is the prefix, 100 % of
 /// measured sources lie in it, 64 % within the last 600 characters) and not `textAfterCaret` (that is
-/// the mid-text case, i.e. FIM, left untouched here for the same reason the running-thought gate leaves it untouched).
-/// No look-back window: a bounded one would be an arbitrary number that lets through precisely the
-/// case that broke the bar — an identically shaped paragraph further up.
+/// the mid-text case, i.e. FIM). No look-back window: a bounded one would be an arbitrary number that
+/// lets through precisely the case that broke the bar — an identically shaped paragraph further up.
 ///
 /// **No state.** The unit of judgement is the accepted *chain*, not the single ≤5-word ghost (every
 /// ghost is a fragment of the copy and unremarkable alone) — but every accepted word re-enters
@@ -39,8 +38,7 @@ public enum LongRangeCopyGuard {
     /// the buffer can never reach the bar (it is bounded by the words left in the buffer), so only
     /// the seam-spanning shape is refused and the head-keeping trim below cannot fire. That is
     /// derived from both constants in `LongRangeCopyGuardTests`, so raising the cap — or lowering
-    /// the bar — fails a test instead of silently waking a branch nothing covers at runtime
-    /// .
+    /// the bar — fails a test instead of silently waking a branch nothing covers at runtime.
     public static let thresholdTokens = 8
 
     /// A safety bound on how far a single match is followed in either direction. It bounds **work**,
@@ -106,15 +104,15 @@ public enum LongRangeCopyGuard {
         // self-alignment would need an occurrence at `reference.count`, which is not an index), and
         // the reported run is the run's real length rather than one clipped to a look-back window.
         //
-        // The **backward** walk carries no such guarantee, and deliberately so:
-        // it compares the tail against a region that may overlap it, so a phrase repeating itself
-        // near the caret self-matches and is refused. That is not a false positive — two occurrences
-        // a distance d apart mean the region is periodic with period d, and an overlapping occurrence
-        // is still an occurrence, so the refused chain does contain a genuine ≥ `thresholdTokens`
-        // run. The shape it catches is defect class D (a degenerating tail), which the sibling bar
-        // wants refused anyway. Consequence on the record: `[gate]: copy-guard trimmed run=` mixes
-        // two populations — a long-range copy from further up, and a periodic tail at the caret — so
-        // the next calibration of N from that rate must know it is a blend.
+        // The **backward** walk carries no such guarantee, and deliberately so: it compares the tail
+        // against a region that may overlap it, so a phrase repeating itself near the caret
+        // self-matches and is refused. That is not a false positive — two occurrences a distance d
+        // apart mean the region is periodic with period d, and an overlapping occurrence is still an
+        // occurrence, so the refused chain does contain a genuine ≥ `thresholdTokens` run. The shape
+        // it catches is defect class D (a degenerating tail), which the sibling bar wants refused
+        // anyway. Consequence on the record: `[gate]: copy-guard trimmed run=` mixes two populations
+        // — a long-range copy from further up, and a periodic tail at the caret — so the next
+        // calibration of N from that rate must know it is a blend.
         for start in buffer.indices {
             var longest = 0
             for origin in positions[buffer[start].normalized] ?? [] {
@@ -157,11 +155,10 @@ public enum LongRangeCopyGuard {
         var start: String.Index
     }
 
-    /// Lowercased, punctuation stripped, whitespace collapsed — exactly the
-    /// [Zählweise] the defect was measured with,
-    /// or the gate would enforce something other than the bar it was measured against. The field
-    /// defect was *near*-word-for-word, so a literal comparison would be walked past by one changed
-    /// comma or a sentence-initial capital.
+    /// Lowercased, punctuation stripped, whitespace collapsed — exactly the [Zählweise] the defect
+    /// was measured with, or the gate would enforce something other than the bar it was measured
+    /// against. The field defect was *near*-word-for-word, so a literal comparison would be walked
+    /// past by one changed comma or a sentence-initial capital.
     ///
     /// Deliberately **no stemming** (German inflection stands) and **no stop-word list**: every token
     /// counts the same. A stop-word list is a second, unevidenced decision with its own maintenance

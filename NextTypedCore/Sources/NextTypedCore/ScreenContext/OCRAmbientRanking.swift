@@ -1,20 +1,19 @@
 import Foundation
 
-/// **Tier-2 ambient ranking**: which of the other visible content windows earn
-/// the ambient prompt slot. Whole-screen capture is cheap to *rank* and expensive to *inject* — the
-/// budget admits ~1–2 windows, so the ordering decides what "the reference doc I'm working from" means.
+/// **Tier-2 ambient ranking**: which of the other visible content windows earn the ambient prompt slot.
+/// Whole-screen capture is cheap to *rank* and expensive to *inject* — the budget admits ~1–2 windows,
+/// so the ordering decides what "the reference doc I'm working from" means.
 ///
 /// `score = 0.5·recency + 0.3·size + 0.2·proximity`, each term normalised to 0…1 over the candidate set:
 ///   - **recency** — how recently the window's app was frontmost before the current one. v1 is
-///     **app-level**: the App feeds an ordering derived from the `NSWorkspace`
 ///     frontmost signal ModelResidency already tracks; window-level recency is a later refinement.
 ///   - **size** — visible area, normalised against the largest candidate. A big document window is
 ///     more likely to be the reference than a small utility window.
 ///   - **proximity** — inverse centroid-distance to the focused window, plus a same-display bonus.
 ///     What you glance at while writing tends to sit next to what you write in.
 ///
-/// The weights are a deliberate **build-time knob** (measured-later placeholders),
-/// exposed as `Weights` so tuning is a value change, not an edit to the scoring maths.
+/// The weights are a deliberate **build-time knob**, exposed as `Weights` so tuning is a value change,
+/// not an edit to the scoring maths.
 public enum OCRAmbientRanking {
     public struct Weights: Equatable, Sendable {
         public var recency: Double

@@ -33,7 +33,6 @@ struct AppsSettingsView: View {
                 Text(coordinator.appDefaultMode.pickerFooter)
             }
             WebsitesSection()
-            // Slot: a Terminals section can go after Websites.
             Section {
                 TextField("Search apps", text: $query, prompt: Text("Search apps"))
                     .textFieldStyle(.roundedBorder)
@@ -42,6 +41,10 @@ struct AppsSettingsView: View {
                     AppRow(entry: entry,
                            choice: choiceBinding(for: entry.bundleID),
                            learning: learningBinding(for: entry.bundleID),
+                           length: lengthBinding(for: entry.bundleID),
+                           languagePin: languagePinBinding(for: entry.bundleID),
+                           ghostStyle: ghostStyleBinding(for: entry.bundleID),
+                           languageTags: pinChoices(for: entry.bundleID),
                            showsLearning: coordinator.isPersonalizationEnabled,
                            quietCaption: coordinator.quiet(forBundleID: entry.bundleID).map {
                                SettingsStatusSummary.rowCaption(for: $0, now: ticker.now)
@@ -81,7 +84,35 @@ struct AppsSettingsView: View {
             set: { coordinator.setAppOverride($0.overrideValue, forBundleID: bundleID) })
     }
 
-    /// Two-way binding for the row's learning switch (learning-source denylist).
+    /// The row's length picker: `nil` is "Default", which removes the app's override.
+    private func lengthBinding(for bundleID: String) -> Binding<CompletionLength?> {
+        Binding(
+            get: { coordinator.appCompletionLength(forBundleID: bundleID) },
+            set: { coordinator.setAppCompletionLength($0, forBundleID: bundleID) })
+    }
+
+    /// The row's language picker: `nil` is "Detect", which removes the app's pin.
+    private func languagePinBinding(for bundleID: String) -> Binding<String?> {
+        Binding(
+            get: { coordinator.appLanguagePin(forBundleID: bundleID) },
+            set: { coordinator.setAppLanguagePin($0, forBundleID: bundleID) })
+    }
+
+    private func ghostStyleBinding(for bundleID: String) -> Binding<PresentationPreference> {
+        Binding(
+            get: { coordinator.appPresentationPreference(forBundleID: bundleID) },
+            set: { coordinator.setAppPresentationPreference($0, forBundleID: bundleID) })
+    }
+
+    /// The languages from General, plus the app's current pin when it has left that list, so the
+    /// picker always shows what is stored.
+    private func pinChoices(for bundleID: String) -> [String] {
+        var pins = AppLanguagePins()
+        pins.set(coordinator.appLanguagePin(forBundleID: bundleID), for: bundleID)
+        return pins.pickerChoices(for: bundleID, writingLanguages: coordinator.writingLanguages.tags)
+    }
+
+    /// Two-way binding for the row's learning switch.
     private func learningBinding(for bundleID: String) -> Binding<Bool> {
         Binding(
             get: { coordinator.isLearningEnabled(forBundleID: bundleID) },
@@ -138,10 +169,15 @@ struct AppsSettingsView: View {
 }
 
 /// A single app row: icon, name, effective-state caption, a trailing Learn checkbox and the override menu.
-private struct AppRow: View {
+struct AppRow: View {
     let entry: AppEntry
     @Binding var choice: OverrideChoice
     @Binding var learning: Bool
+    @Binding var length: CompletionLength?
+    @Binding var languagePin: String?
+    @Binding var ghostStyle: PresentationPreference
+    /// The languages the Language picker offers after "Detect".
+    let languageTags: [String]
     /// The learning switch only appears while the style profile is on. An inert control for a disabled
     /// feature is the "dead panel" this Settings UI avoids.
     let showsLearning: Bool
@@ -152,24 +188,48 @@ private struct AppRow: View {
     /// Why the app cannot fully work, from the table Setup's "Where it works" list also reads.
     var limit: CoverageLimit?
 
+    /// The name column never gets narrower than this; the secondary pickers sit on their own line.
+    static let minNameWidth: CGFloat = 140
+
+    /// Called with the rendered size of the name whenever it changes. The snapshot renderer uses it to
+    /// check that the name stays on one line and keeps its width.
+    var onNameSize: ((CGSize) -> Void)?
+
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            header
+            secondaryControls
+                .padding(.leading, 34)
+        }
+    }
+
+    private var header: some View {
         HStack(spacing: 10) {
             appIcon
                 .resizable().frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 1) {
                 Text(entry.name)
+                    .lineLimit(1).truncationMode(.tail)
+                    .onGeometryChange(for: CGSize.self, of: \.size) { onNameSize?($0) }
                 Text(quietCaption ?? AppListing.caption(override: choice.overrideValue, blocklisted: entry.blocklisted, mode: mode))
                     .font(.subheadline).foregroundStyle(.secondary)
+                if ghostStyle == .alwaysBubble {
+                    Text("Suggestions appear in a bubble below the line.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
                 if let limit {
                     Text(limit.statement)
                         .font(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            Spacer()
+            .frame(minWidth: Self.minNameWidth, alignment: .leading)
+            .layoutPriority(1)
+            Spacer(minLength: 0)
             if showsLearning {
                 Toggle("Learn", isOn: $learning)
                     .toggleStyle(.checkbox)
+                    .fixedSize()
                     .help("Add what you type in \(entry.name) to your writing style profile")
             }
             Picker("Completions in \(entry.name)", selection: $choice) {
@@ -180,6 +240,40 @@ private struct AppRow: View {
             .pickerStyle(.menu)
             .labelsHidden()
             .fixedSize()
+        }
+    }
+
+    private var secondaryControls: some View {
+        HStack(spacing: 10) {
+            Picker("Length in \(entry.name)", selection: $length) {
+                Text("Default length").tag(CompletionLength?.none)
+                Text("Short").tag(CompletionLength?.some(.short))
+                Text("Medium").tag(CompletionLength?.some(.medium))
+                Text("Long").tag(CompletionLength?.some(.long))
+                Text("Word only").tag(CompletionLength?.some(.word))
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            if !languageTags.isEmpty {
+                Picker("Language in \(entry.name)", selection: $languagePin) {
+                    Text("Detect language").tag(String?.none)
+                    ForEach(languageTags, id: \.self) { tag in
+                        Text(Locale.current.localizedString(forLanguageCode: tag) ?? tag).tag(String?.some(tag))
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .fixedSize()
+            }
+            Picker("Ghost style in \(entry.name)", selection: $ghostStyle) {
+                Text("Automatic ghost").tag(PresentationPreference.automatic)
+                Text("Bubble").tag(PresentationPreference.alwaysBubble)
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+            .help("Automatic draws the ghost after the caret and moves it to a bubble when it would cover text. Bubble always draws it in a bubble below the line.")
         }
     }
 
@@ -258,7 +352,7 @@ private struct WebsitesSection: View {
                 TextField("Add website", text: $input, prompt: Text("example.com or *.example.com"))
                     .labelsHidden()
                     .onSubmit(add)
-                    .onChange(of: input) { _, _ in error = nil }
+                    .onChange(of: input) { _, new in error = liveError(for: new) }
                 Button("Add", action: add)
                     .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -270,6 +364,13 @@ private struct WebsitesSection: View {
         } footer: {
             Text("Rules apply in browsers whose page address NextTyped can read (Safari, Chromium browsers). Elsewhere the app setting applies. A website rule wins over the app setting.")
         }
+    }
+
+    /// Shown under the field while typing: the reason `SiteRule.parse` gives, nothing for an empty field.
+    private func liveError(for text: String) -> String? {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        if case .failure(let failure) = SiteRule.parse(pattern: text, enabled: true) { return failure.message }
+        return nil
     }
 
     private func add() {

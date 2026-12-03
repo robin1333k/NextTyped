@@ -1,8 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// The `tabGraceMs` knob: absent means the shipping 150 ms, a stored value is clamped to
-/// 0…1000, and 0 turns the grace window off.
+/// The `tabGraceMs` knob: absent means the shipping 150 ms, a stored value is clamped to 0…1000, and
+/// 0 turns the grace window off.
 @Suite struct TabGraceTests {
     @Test func anAbsentKeyIsTheShippingValue() {
         #expect(TabGrace.milliseconds(stored: nil) == 150)
@@ -19,8 +19,7 @@ import Testing
         #expect(TabGrace.isEnabled(milliseconds: 150) == true)
     }
 
-    /// A correction ghost (two awaits) can finish its paint after a newer continuation
-    /// ghost (one await). Its clock must not replace the newer one, or the newer ghost never settles.
+    /// Its clock must not replace the newer one, or the newer ghost never settles.
     @Test func anOlderGenerationCannotClaimTheClockFromANewerOne() {
         var slot = SettleClockSlot()
         #expect(slot.claim(generation: 2) == true)

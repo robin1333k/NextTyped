@@ -3,25 +3,91 @@ import AppKit
 import NextTypedCore
 import os
 
-/// Reads near-caret text + the focused app via the Accessibility API
-/// Returns `nil` when nothing usable is exposed
-/// (secure field, or an app that gives no text) so the loop degrades gracefully.
+/// Reads near-caret text + the focused app via the Accessibility API. Returns `nil` when nothing usable is
+/// exposed (secure field, or an app that gives no text) so the loop degrades gracefully.
 ///
-/// Also the **AX-harvest** producer of `windowContext` (the "C1" lever): on a
-/// window change it caches the focused window's broader *non-focused* visible text and serves it at
-/// the prediction prefix's front. The harvest is DISJOINT from `textBeforeCaret` — feeding the focused
-/// field's own text twice craters acceptance below baseline (the offline probe: EN overlap 0.05 vs
-/// no-ctx 0.15 vs disjoint 0.82), so the focused element's subtree is skipped during the walk and an
-/// overlap guard drops anything that would re-feed the near-caret tail.
+/// Also the **AX-harvest** producer of `windowContext` (the "C1" lever): on a window change it caches the
+/// focused window's broader *non-focused* visible text and serves it at the prediction prefix's front. The
+/// harvest is DISJOINT from `textBeforeCaret` — feeding the focused field's own text twice craters acceptance
+/// below baseline (eval/probe_c1_ext.py: EN overlap 0.05 vs no-ctx 0.15 vs disjoint 0.82), so the focused
+/// element's subtree is skipped during the walk and an overlap guard drops anything that would re-feed the
+/// near-caret tail.
 ///
-/// CONCURRENCY: a `final class` (not an actor) so the latency-critical `currentContext()` read path is
-/// never serialized behind a harvest. The blocking AX tree walk runs OFF this path on `harvestQueue`
-/// with a per-call AX messaging timeout + a wall-clock budget; only the finished string crosses back,
-/// under `state`'s lock. The cache is keyed by a window-identity `WindowStamp`: `currentContext()`
-/// returns `windowContext` only when the cached stamp matches the *current* focused window (else `nil`,
-/// degrade — never wrong-context — and kick a fresh harvest). This also covers the app-already-focused-
-/// at-launch path that fires no focus-changed event, so no Core seam change is needed.
+/// CONCURRENCY: a `final class` (not an actor) so the latency-critical `currentContext()` read path is never
+/// serialized behind a harvest. The blocking AX tree walk runs OFF this path on `harvestQueue` with a
+/// per-call AX messaging timeout + a wall-clock budget; only the finished string crosses back, under
+/// `state`'s lock. The cache is keyed by a `WindowContextKey` (window, focused field, window title and
+/// web-area URL): `currentContext()` returns `windowContext` only when the cached key matches the *current*
+/// page (else `nil`, degrade — never wrong-context — and kick a fresh harvest). This also covers the
+/// app-already-focused-at-launch path that fires no focus-changed event, so no Core seam change is needed.
 final class AXContextProvider: ContextProvider {
+    /// Told what each read saw on a surface of an app that has a setup hint row (`HostHintPolicy`).
+    /// Only the bundle ID and the page host reach it, never a URL or text.
+    typealias CoverageReport = @Sendable (SurfaceIdentity, CoverageObservation) -> Void
+    private let reportCoverage: CoverageReport?
+
+    init(reportCoverage: CoverageReport? = nil) {
+        self.reportCoverage = reportCoverage
+    }
+
+    /// Reports a read when the frontmost app has a hint row. The page host is read only then. A
+    /// `noText` read on a hint host logs `[hint]: no-text-observed reason=<empty|hidden-area>`.
+    private func report(_ read: CoverageRead, focused: AXUIElement, siteHost: String??) {
+        guard let reportCoverage,
+              let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+              HostHintPolicy.tracks(bundleID: bundleID) else { return }
+        let host = siteHost ?? resolveSiteHost(focused: focused)
+        let surface = HostHintPolicy.aliased(SurfaceIdentity(bundleID: bundleID, host: host),
+                                             overrideHost: HarnessEnvironment.hintHostOverride)
+        if read.observation == .noText, HostHintPolicy.hint(for: surface) != nil {
+            acLog("[hint]: no-text-observed reason=%@", (read.reason ?? .empty).rawValue)
+        }
+        reportCoverage(surface, read.observation)
+    }
+
+    /// Judges a read that returned a value: on a hint host, a short value or a caret on no screen is a
+    /// hidden text area (Google Docs exposes one with a two-character value and a caret near y=-9900).
+    /// The caret rect is read only on a hint host.
+    private func reportValueRead(_ value: String, selection: CFRange?, focused: AXUIElement, siteHost: String?) {
+        guard reportCoverage != nil,
+              let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+              HostHintPolicy.tracks(bundleID: bundleID) else { return }
+        let surface = HostHintPolicy.aliased(SurfaceIdentity(bundleID: bundleID, host: siteHost),
+                                             overrideHost: HarnessEnvironment.hintHostOverride)
+        var caret: GeometryRect?
+        var screens: [GeometryRect] = []
+        if HostHintPolicy.hint(for: surface) != nil {
+            let location = min(selection?.location ?? value.utf16.count, value.utf16.count)
+            caret = caretRect(focused, location: location).map {
+                GeometryRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height)
+            }
+            let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+                ?? NSScreen.main?.frame.height ?? 0
+            screens = NSScreen.screens.map {
+                GeometryRect(x: $0.frame.minX, y: primaryHeight - $0.frame.maxY,
+                             width: $0.frame.width, height: $0.frame.height)
+            }
+        }
+        let read = HostHintPolicy.classify(valueLength: value.count, caret: caret, screens: screens, on: surface)
+        report(read, focused: focused, siteHost: .some(siteHost))
+    }
+
+    /// Bounds of the caret in the Accessibility space; falls back to the character before it.
+    private func caretRect(_ element: AXUIElement, location: Int) -> CGRect? {
+        func bounds(_ location: Int, _ length: Int) -> CGRect? {
+            var range = CFRange(location: location, length: length)
+            guard let rangeValue = AXValueCreate(.cfRange, &range) else { return nil }
+            var ref: CFTypeRef?
+            guard AXUIElementCopyParameterizedAttributeValue(
+                    element, kAXBoundsForRangeParameterizedAttribute as CFString, rangeValue, &ref) == .success,
+                  let result = ref, CFGetTypeID(result) == AXValueGetTypeID() else { return nil }
+            var rect = CGRect.zero
+            return AXValueGetValue(result as! AXValue, .cgRect, &rect) ? rect : nil
+        }
+        if let here = bounds(location, 0), here.height > 0 { return here }
+        return location > 0 ? bounds(location - 1, 1) : nil
+    }
+
     /// Char/budget tunables.
     private enum Budget {
         /// Earlier-in-document head slice of the focused field (the part the engine's recent-window
@@ -44,18 +110,16 @@ final class AXContextProvider: ContextProvider {
     ///
     /// Read live from `AppSettingsStore` on every predict, so a flip applies to the next predict with no
     /// relaunch. Absent means on. The same key also serves the isolating arm of
-    /// the context-enrichment measurement (`defaults write com.robinklotz.NextTyped windowContextEnabled -bool NO`).
+    /// window-context quality comparison (`defaults write com.robinklotz.NextTyped windowContextEnabled -bool NO`).
     ///
     /// Suppression is total: `resolveWindowContext` returns before touching the cache, so no harvest
     /// is dispatched either.
     private let settingsStore = AppSettingsStore()
 
-    /// Identity of "the same window" for cache staleness: pid + a hash of the window element.
-    /// CFHash collisions only cost a redundant harvest or a slightly-stale serve, never correctness.
-    private struct WindowStamp: Equatable, Sendable {
-        let pid: pid_t
-        let windowHash: Int
-    }
+    /// Identity of "the same page" for cache staleness: process, window, focused element, window
+    /// title and web-area URL (a tab, chat or message switch keeps the window element but changes the title or the
+    /// focused field). CFHash collisions only cost a redundant harvest or a slightly-stale serve.
+    private typealias WindowStamp = WindowContextKey
 
     private struct HarvestState {
         var text: String?
@@ -70,7 +134,7 @@ final class AXContextProvider: ContextProvider {
     private let harvestQueue = DispatchQueue(label: "com.robinklotz.NextTyped.windowHarvest", qos: .utility)
     private let state = OSAllocatedUnfairLock(initialState: HarvestState())
 
-    // MARK: site host
+    // MARK: site host (CT-39)
 
     /// The focused element's nearest `AXWebArea`, found once per focused element. `webArea == nil` with a
     /// matching key means "this element has none" (TextEdit), so a burst of keystrokes costs no ancestor
@@ -101,10 +165,6 @@ final class AXContextProvider: ContextProvider {
         static let ascentSteps = 40
     }
 
-    /// Longest a static-text part may be and still be treated as an echoed **speaker label** rather than
-    /// body prose. Speaker labels are a few words ("Claude responded:"); anything longer is a paragraph.
-    private static let maxSpeakerLabelChars = 40
-
     /// Turn-level freshness key: a new turn changes the transcript container's child count.
     private struct ReplyStamp: Equatable, Sendable {
         let pid: pid_t
@@ -118,14 +178,18 @@ final class AXContextProvider: ContextProvider {
         /// re-descent. Nil until the first successful descent finds it (self-healing on a stale ref).
         var container: SendableElement?
         var harvesting = false
+        /// After a harvest that found no transcript: no new descent for a while.
+        var backoff = ReplyHarvestBackoff()
+        /// The off-page (host, focused element) logged last, so the log line appears once per page.
+        var offPageLog = ReplyOffPageLog()
     }
 
     private let replyState = OSAllocatedUnfairLock(initialState: ReplyHarvestState())
     private let replyDescriptor = ReplySurfaceDescriptor.anthropicChat
 
     /// The `SurfaceEligibility` floor alone, for the pre-warm at focus time: the same four checks
-    /// `currentContext()` makes, in the same order, without the window harvest, the reply harvest or any
-    /// text slicing. Returns the rejection (`nil` = passed) and the frontmost app's bundle ID.
+    /// `currentContext()` makes, in the same order, without the window harvest, the reply harvest or any text
+    /// slicing. Returns the rejection (`nil` = passed) and the frontmost app's bundle ID.
     ///
     /// Static, so the caller needs no provider instance, and safe off the main actor for another app's
     /// window (our own windows must be probed on the main actor, see `currentContext()`): every AX call has a
@@ -177,6 +241,28 @@ final class AXContextProvider: ContextProvider {
         NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
     }
 
+    /// The focused field's text before the caret, or `nil` when the surface exposes none (no focus, a
+    /// secure field, a chrome control, no value). Reads one value and one range, with no harvest; the
+    /// accept-landing check calls it once per accept.
+    static func focusedTextBeforeCaret() -> String? {
+        var focusedRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(AXUIElementCreateSystemWide(), kAXFocusedUIElementAttribute as CFString, &focusedRef) == .success,
+              let focused = focusedRef, CFGetTypeID(focused) == AXUIElementGetTypeID()
+        else { return nil }
+        let element = focused as! AXUIElement
+        if isSecure(element) { return nil }
+        guard let value = string(element, kAXValueAttribute) else { return nil }
+        var rangeRef: CFTypeRef?
+        var range = CFRange()
+        let hasRange = AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &rangeRef) == .success
+            && rangeRef.map { CFGetTypeID($0) == AXValueGetTypeID() && AXValueGetValue($0 as! AXValue, .cfRange, &range) } == true
+        // The AX caret is a UTF-16 offset, so slice the UTF-16 view: counting Characters mis-cuts text with emoji or decomposed umlauts.
+        let units = value.utf16
+        let caret = max(0, min(hasRange ? range.location : units.count, units.count))
+        let cut = units.index(units.startIndex, offsetBy: caret)
+        return String(value[..<cut])
+    }
+
     private func readContext() -> ContextOutcome {
         let systemWide = AXUIElementCreateSystemWide()
 
@@ -199,21 +285,23 @@ final class AXContextProvider: ContextProvider {
 
         let role = string(element, kAXRoleAttribute)
 
-        // Editability floor: never predict on a focused window-*chrome* control
-        // (a button, checkbox, menu, slider, popup …). Its `value` is a UI label / current
-        // selection, not document text — a prose continuation there is meaningless and `Tab`
-        // would collide with the control. Reuse `WindowContextFilter.isChrome` — the same chrome
-        // denylist the harvest applies to non-focused elements — so the focused element is judged
-        // by the *one* source of truth, symmetrically. This sits at the trust boundary next to
-        // `isSecure`: a chrome role yields no `TypingContext` at all, so nothing leaks into harvest,
-        // caret geometry, or predict spend. Unknown/`nil` roles degrade to allow ("im Zweifel rein"),
-        // which deliberately protects the fragile, never-fully-logged web/Electron editable roles.
+        // Editability floor: never predict on a focused window-*chrome* control (a button, checkbox,
+        // menu, slider, popup …). Its `value` is a UI label / current selection, not document text —
+        // a prose continuation there is meaningless and `Tab` would collide with the control. Reuse
+        // `WindowContextFilter.isChrome` — the same chrome denylist the harvest applies to
+        // non-focused elements — so the focused element is judged by the *one* source of truth,
+        // symmetrically. This sits at the trust boundary next to `isSecure`: a chrome role yields no
+        // `TypingContext` at all, so nothing leaks into harvest, caret geometry, or predict spend.
+        // Unknown/`nil` roles degrade to allow ("im Zweifel rein"), which deliberately protects the
+        // fragile, never-fully-logged web/Electron editable roles.
         if WindowContextFilter.isChrome(role: role) {
             #if DEBUG
             acLog("[surface]: chrome-suppressed role=%@ app=%@",
                   role ?? "?",
                   NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?")
             #endif
+            // Safari shows Google Docs' canvas as chrome until its screen reader support is on.
+            report(CoverageRead(observation: .noText, reason: .empty), focused: element, siteHost: nil)
             return .rejected(.chrome)
         }
 
@@ -224,34 +312,40 @@ final class AXContextProvider: ContextProvider {
               role ?? "?", subrole ?? "-",
               value.map { String($0.count) } ?? "nil",
               NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?")
+        PopupSignalProbe.logReading(focused: element)
         #endif
-        guard let value else { return .rejected(.noText) }
+        guard let value else {
+            report(CoverageRead(observation: .noText, reason: .empty), focused: element, siteHost: nil)
+            return .rejected(.noText)
+        }
 
         // Caret = location of the selected-text range; its LENGTH is the selection (0 = a collapsed
         // caret, the ordinary case). An unreadable range reads as "caret at the end, nothing selected",
         // so missing AX data never suppresses (`SelectionGate`).
         let selectedRange = selectedRange(element)
-        let caret = min(selectedRange?.location ?? value.count, value.count)
-        // Deliberately NOT clamped against the remaining text length: AX ranges are UTF-16 offsets
-        // while `value.count` counts Characters (the caret NOTE below), so a non-BMP glyph before the
-        // selection makes `value.count - caret` too small — and a clamp would then silently report a
-        // real selection as none, turning the gate off exactly where it is hardest to notice. The gate
+        let valueUnits = value.utf16.count
+        let caretOffset = min(selectedRange?.location ?? valueUnits, valueUnits)
+        // Deliberately NOT clamped against the remaining text length: a clamp could report a real
+        // selection as none, turning the gate off exactly where it is hardest to notice. The gate
         // asks only *is anything selected*, for which the raw length is already the whole answer.
         let selectionLength = max(0, selectedRange?.length ?? 0)
-        // NOTE(hardening): AX ranges are UTF-16 offsets; this uses Character offsets,
-        // which diverge for emoji/combining marks. Fine for English/German v1.
-        let splitIndex = value.index(value.startIndex, offsetBy: caret)
-        let textBeforeCaret = String(value[..<splitIndex])
-        let textAfterCaret = String(value[splitIndex...])
+        // AX ranges are UTF-16 offsets, so cut on UTF-16 units: counting Characters shifts the cut
+        // right after an emoji or flag. This is the same cut `focusedTextBeforeCaret` makes.
+        let split = UTF16Split.split(value, atUTF16Offset: caretOffset)
+        let caret = split.offset
+        let textBeforeCaret = split.before
+        let textAfterCaret = split.after
 
         let windowContext = resolveWindowContext(
             focused: element, value: value, caret: caret, before: textBeforeCaret
         )
 
-        // Reply-context: the interlocutor's most-recent turn on a known reply surface. A
-        // SEPARATE harvest path with its own cache slot + turn-level freshness — disjoint from the
+        // Reply-context: the interlocutor's most-recent turn on a known reply surface. A SEPARATE
+        // harvest path with its own cache slot + turn-level freshness — disjoint from the
         // windowContext walk above. Gated by descriptor applicability (non-chat apps pay ~nothing).
-        let replyContext = resolveReplyContext(focused: element, before: textBeforeCaret)
+        let siteHost = resolveSiteHost(focused: element)
+        let replyContext = resolveReplyContext(focused: element, before: textBeforeCaret, siteHost: siteHost)
+        reportValueRead(value, selection: selectedRange, focused: element, siteHost: siteHost)
 
         // Field descriptor (role/subrole + size) for the Core FieldSizeGate — suppress in small
         // single-line inputs (search/address bars). Size is off the focused element's frame.
@@ -271,33 +365,18 @@ final class AXContextProvider: ContextProvider {
             selectionLength: selectionLength,
             bundleID: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
             field: field,
-            siteHost: resolveSiteHost(focused: element)
+            siteHost: siteHost
         ))
     }
 
-    // MARK: site host
+    // MARK: site host (CT-39)
 
     /// The normalized host of the page the focused element sits in, or `nil` outside a web area. The URL
     /// is read, reduced by `SiteHost.normalize` and dropped within this function: no property, log or
-    /// prompt segment ever holds more than the host. Logs `[surface]: site=<host|none>` when the focused
+    /// prompt segment ever holds more than the host (the window-text cache key keeps a hash of it). Logs `[surface]: site=<host|none>` when the focused
     /// element or the host changes, not per keystroke.
     private func resolveSiteHost(focused: AXUIElement) -> String? {
-        let key = Int(bitPattern: CFHash(focused))
-        let cached: (hit: Bool, area: SendableElement?) = siteState.withLock { s in
-            s.key == key ? (true, s.webArea) : (false, nil)
-        }
-        let area: SendableElement?
-        if cached.hit {
-            area = cached.area
-        } else {
-            let found = webArea(from: focused).map { SendableElement(element: $0) }
-            siteState.withLock { s in
-                s.key = key
-                s.webArea = found
-                s.loggedHost = nil  // a new focused element logs its host again, even when unchanged
-            }
-            area = found
-        }
+        let area = cachedWebArea(for: focused)
         var url: String?
         if let area {
             _ = AXUIElementSetMessagingTimeout(area.element, SiteBudget.perCallTimeout)
@@ -316,6 +395,22 @@ final class AXContextProvider: ContextProvider {
         }
         if changed { acLog("[surface]: site=%@", host ?? "none") }
         return host
+    }
+
+    /// The focused element's `AXWebArea`, found once per focused element (see `SiteState`).
+    private func cachedWebArea(for focused: AXUIElement) -> SendableElement? {
+        let key = Int(bitPattern: CFHash(focused))
+        let cached: (hit: Bool, area: SendableElement?) = siteState.withLock { s in
+            s.key == key ? (true, s.webArea) : (false, nil)
+        }
+        if cached.hit { return cached.area }
+        let found = webArea(from: focused).map { SendableElement(element: $0) }
+        siteState.withLock { s in
+            s.key = key
+            s.webArea = found
+            s.loggedHost = nil  // a new focused element logs its host again, even when unchanged
+        }
+        return found
     }
 
     /// Ascends to the nearest `AXWebArea`, bounded in steps and stopping at the window.
@@ -348,8 +443,8 @@ final class AXContextProvider: ContextProvider {
     /// Assemble the disjoint broader context: cached non-focused window text + (for a long focused doc)
     /// its earlier head, then drop anything that would re-feed the near-caret tail.
     private func resolveWindowContext(focused: AXUIElement, value: String, caret: Int, before: String) -> String? {
-        // Experiment switch — before the cache read, so a suppressed
-        // run dispatches no harvest at all. Absent ⇒ enabled, so shipping behaviour is unchanged.
+        // Experiment switch — before the cache read, so a suppressed run dispatches no harvest at
+        // all. Absent ⇒ enabled, so shipping behaviour is unchanged.
         guard settingsStore.windowContextEnabled else {
             acLog("[ctx]: winCtx=off reason=user")
             return nil
@@ -365,14 +460,20 @@ final class AXContextProvider: ContextProvider {
         //    kicks an off-path harvest when the cache is stale/empty for the current window.
         var surrounding: String?
         if let window = windowRoot(for: focused) {
-            let st = stamp(for: window)
+            let st = stamp(for: window, focused: focused)
             let decision: (text: String?, dispatch: Bool) = state.withLock { s in
                 if s.stamp == st { return (s.text, false) }
+                if s.stamp != nil, s.harvesting != st { acLog("[gate]: window-ctx-stale reason=page-switch") }
                 if s.harvesting == st { return (nil, false) }   // a harvest for this window is already in flight
                 s.harvesting = st
                 return (nil, true)
             }
             surrounding = decision.text
+            #if DEBUG
+            if let served = decision.text {
+                acLog("[ctx]: winCtx-served sample=\"%@\"", String(served.prefix(120)))
+            }
+            #endif
             if decision.dispatch {
                 let win = SendableElement(element: window)
                 let foc = SendableElement(element: focused)
@@ -387,7 +488,7 @@ final class AXContextProvider: ContextProvider {
 
         // 2) Earlier-in-document head of the FOCUSED field. Gated on doc length + caret position so the
         //    head stays disjoint from the near-caret text (full overlap craters acceptance — see B in
-        //    the offline probe). Derived from the already-read `value`, so no extra AX cost.
+        //    eval/probe_c1_ext.py). Derived from the already-read `value`, so no extra AX cost.
         var head: String?
         if value.count > Budget.focusedLongDoc, caret >= Budget.focusedHead + Budget.focusedHeadGap {
             head = String(value.prefix(Budget.focusedHead))
@@ -426,16 +527,16 @@ final class AXContextProvider: ContextProvider {
 
         // Disjointness backstop: never collect the focused field's own value, even if CFEqual fails to
         // match the focused element across the systemwide-vs-tree refs (feeding it twice craters
-        // acceptance below baseline — offline probes). Bound its read with a per-call timeout too.
+        // acceptance below baseline — eval/FINDINGS.md). Bound its read with a per-call timeout too.
         _ = AXUIElementSetMessagingTimeout(focused, Budget.perCallTimeout)
         let focusedValue = string(focused, kAXValueAttribute)
 
-        // The window's own TITLE element. It is a plain `AXStaticText`, so the
-        // role denylist keeps it — rightly, static text is what the harvest exists to collect — and on
-        // a fresh document it was the ONLY thing harvested: the file name, at the reserved prompt front
-        // . The window advertises the element, so the exclusion is an IDENTITY
-        // comparison; matching on the title *string* would drop real prose from a document that repeats
-        // its own heading. A host that doesn't advertise one (Safari) yields `nil` and is unchanged.
+        // The window's own TITLE element. It is a plain `AXStaticText`, so the role denylist keeps it —
+        // rightly, static text is what the harvest exists to collect — and on a fresh document it was
+        // the ONLY thing harvested: the file name, at the reserved prompt front. The window advertises
+        // the element, so the exclusion is an IDENTITY comparison; matching on the title *string* would
+        // drop real prose from a document that repeats its own heading. A host that doesn't advertise
+        // one (Safari) yields `nil` and is unchanged.
         let titleElement = copyElement(root, kAXTitleUIElementAttribute)
 
         var collected: [String] = []
@@ -463,8 +564,8 @@ final class AXContextProvider: ContextProvider {
 
             // Skip interactive controls / chrome AND their subtrees (pure-Core role classifier): their
             // `value` is a UI label or current selection (a font name, a size), not document content —
-            // the source of the spurious constant winCtx on a near-empty doc.
-            // None of these roles legitimately parents real text.
+            // the source of the spurious constant winCtx on a near-empty doc. None of these roles
+            // legitimately parents real text.
             let role = string(el, kAXRoleAttribute)
             let isTitle = titleElement.map { CFEqual(el, $0) } ?? false
             if WindowContextFilter.isExcludedFromHarvest(role: role, isWindowTitleElement: isTitle) {
@@ -498,11 +599,11 @@ final class AXContextProvider: ContextProvider {
 
         let joined = collected.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         #if DEBUG
-        // Identifies what the harvest collected: the role
-        // tags + a sample of the joined text. A near-empty doc should now log pieces=0 / chars=0.
-        // `titleSkipped` makes the one thing this walk deliberately DROPS visible: the reason /06 went
-        // unnoticed for months is that the harvest reported a plausible number with no way to see what
-        // was in it. 0 on a host that advertises no title element, 1 where the title was excluded.
+        // Identifies what the harvest collected: the role tags + a sample of the joined text. A
+        // near-empty doc should now log pieces=0 / chars=0. `titleSkipped` makes the one thing this
+        // walk deliberately DROPS visible: the reason /06 went unnoticed for months is that the
+        // harvest reported a plausible number with no way to see what was in it. 0 on a host that
+        // advertises no title element, 1 where the title was excluded.
         acLog("[harvest]: nodes=%ld pieces=%ld chars=%ld titleSkipped=%ld roles=[%@] sample=\"%@\"",
               nodes, collected.count, joined.count, titlePiecesSkipped,
               trace.joined(separator: ","), String(joined.prefix(120)))
@@ -528,10 +629,25 @@ final class AXContextProvider: ContextProvider {
     /// when the transcript container's child count has changed (a new turn streamed in). Everything
     /// expensive (the ascend-then-descend) runs on `harvestQueue`; on this latency-critical path we do at
     /// most ONE `kAXChildren` read (the O(1) freshness probe) plus the pure per-segment overlap guard.
-    private func resolveReplyContext(focused: AXUIElement, before: String) -> String? {
-        // Applicability gate — non-chat apps pay nothing.
-        guard let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
-              replyDescriptor.bundleIDs.contains(bundleID) else { return nil }
+    private func resolveReplyContext(focused: AXUIElement, before: String, siteHost: String?) -> String? {
+        // Applicability gate: non-chat apps pay nothing, and a browser counts only on a listed page.
+        guard let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return nil }
+        // A debug harness run can name a local fixture host that stands in for claude.ai.
+        let replySite = siteHost != nil && siteHost == HarnessEnvironment.replyHostOverride ? "claude.ai" : siteHost
+        guard replyDescriptor.applies(bundleID: bundleID, siteHost: replySite) else {
+            // Another page in a browser that had a reply surface: drop the cached turn so it cannot
+            // reach this page, and log the change once.
+            let focusedHash = Int(bitPattern: CFHash(focused))
+            let wasOn = replyState.withLock { s -> Bool in
+                let had = s.text != nil || s.container != nil || s.stamp != nil
+                s.text = nil; s.stamp = nil; s.container = nil
+                guard replyDescriptor.browserSites[bundleID] != nil else { return had }
+                return s.offPageLog.shouldLog(host: siteHost, focusedHash: focusedHash, droppedCache: had)
+            }
+            if wasOn { acLog("[gate]: reply-off reason=page host=%@", siteHost ?? "none") }
+            return nil
+        }
+        replyState.withLock { $0.offPageLog.replyPageApplied() }
 
         // User switch (Privacy -> "Reply context"): before any cache read or descent, so nothing is
         // harvested while it is off. Logged only on a reply surface, where the switch changes something.
@@ -554,6 +670,8 @@ final class AXContextProvider: ContextProvider {
             if live == nil || live != stamp.containerChildCount {
                 dispatchReplyHarvest(focused: focused, pid: pid)   // a new turn (or a lost ref) → re-harvest
             }
+            // A lost container ref means the page changed under the cache: serve nothing for it.
+            if live == nil { return nil }
             return guardedReply(cached.text, before: before)   // serve cache (possibly one turn stale)
         }
 
@@ -562,9 +680,9 @@ final class AXContextProvider: ContextProvider {
         return guardedReply(cached.text, before: before)
     }
 
-    /// Per-segment overlap guard: drop reply-context if it re-feeds the near-caret tail (the
-    /// quoting case — "You said X, but…" where X was copied from the interlocutor). Fail-closed
-    /// speaker separation is the primary disjointness guarantee; this is the secondary quoting backstop.
+    /// Per-segment overlap guard: drop reply-context if it re-feeds the near-caret tail (the quoting case —
+    /// "You said X, but…" where X was copied from the interlocutor). Decision D (fail-closed speaker
+    /// separation) is the primary disjointness guarantee; this is the secondary quoting backstop.
     private func guardedReply(_ text: String?, before: String) -> String? {
         guard let text, !text.isEmpty else { return nil }
         let tail = String(before.suffix(Budget.overlapProbeChars))
@@ -573,8 +691,10 @@ final class AXContextProvider: ContextProvider {
     }
 
     private func dispatchReplyHarvest(focused: AXUIElement, pid: pid_t) {
+        let now = ProcessInfo.processInfo.systemUptime
         let already = replyState.withLock { s -> Bool in
             if s.harvesting { return true }
+            if !s.backoff.allowsHarvest(now: now) { return true }
             s.harvesting = true
             return false
         }
@@ -592,15 +712,23 @@ final class AXContextProvider: ContextProvider {
         activateReplyAX(pid: pid)   // ensure the Electron a11y tree is up (idempotent)
 
         guard let root = webContentRoot(from: focused.element) else {
-            replyState.withLock { $0.text = nil; $0.stamp = nil; $0.container = nil; $0.harvesting = false }
+            replyState.withLock {
+                $0.text = nil; $0.stamp = nil; $0.container = nil; $0.harvesting = false
+                $0.backoff.recordFailure(now: ProcessInfo.processInfo.systemUptime)
+            }
             #if DEBUG
             acLog("[reply]: no AXWebArea above the focused element (surface not a web transcript)")
             #endif
             return
         }
 
-        let (turns, container) = descendTranscript(root: root)
+        let (turns, chromeDropped, container) = descendTranscript(root: root)
         let text = replyDescriptor.selectReplyContext(from: turns)
+        if chromeDropped > 0 { acLog("[reply]: chrome-dropped lines=%ld", chromeDropped) }
+        // Fail closed: an interlocutor turn that held only interface text injects nothing.
+        if text == nil, turns.contains(where: { replyDescriptor.classify($0.speakerLabel) == .interlocutor }) {
+            acLog("[reply]: empty-after-clean")
+        }
         let count = container.map { childCount($0) ?? 0 } ?? 0
         let stamp = ReplyStamp(pid: pid, containerChildCount: count)
         let boxed = container.map { SendableElement(element: $0) }   // box across the @Sendable withLock boundary
@@ -609,6 +737,11 @@ final class AXContextProvider: ContextProvider {
             $0.stamp = stamp
             $0.container = boxed
             $0.harvesting = false
+            if boxed == nil {
+                $0.backoff.recordFailure(now: ProcessInfo.processInfo.systemUptime)
+            } else {
+                $0.backoff.recordSuccess()
+            }
         }
         #if DEBUG
         acLog("[reply]: turns=%ld emitted=%@ chars=%ld childCount=%ld sample=\"%@\"",
@@ -646,10 +779,9 @@ final class AXContextProvider: ContextProvider {
     /// exists to fix). The DCA's child set, by contrast, gains a child per new turn. Computed from a
     /// parent-map built during the walk: tally every ancestor of every turn heading, pick max-count, break
     /// ties toward the deepest (the tightest group that still contains all turns).
-    private func descendTranscript(root: AXUIElement) -> (turns: [ReplyTurn], container: AXUIElement?) {
+    private func descendTranscript(root: AXUIElement) -> (turns: [ReplyTurn], chromeDropped: Int, container: AXUIElement?) {
         let deadline = Date().addingTimeInterval(ReplyBudget.descentSeconds)
-        var turns: [ReplyTurn] = []
-        var current: (label: String, parts: [String])?
+        var builder = ReplyTranscriptBuilder(descriptor: replyDescriptor)
         var parentOf: [Int: AXUIElement] = [:]
         var depthOf: [Int: Int] = [:]
         var headingEls: [AXUIElement] = []
@@ -657,20 +789,13 @@ final class AXContextProvider: ContextProvider {
         var stack: [(el: AXUIElement, depth: Int, parent: AXUIElement?)] = [(root, 0, nil)]
         var nodes = 0
 
-        func flush() {
-            if let c = current {
-                turns.append(ReplyTurn(speakerLabel: c.label, text: c.parts.joined(separator: " ")))
-            }
-            current = nil
-        }
-
         while let (el, depth, parent) = stack.popLast() {
             if nodes >= ReplyBudget.descentNodes || Date() > deadline { break }
             nodes += 1
             _ = AXUIElementSetMessagingTimeout(el, ReplyBudget.perCallTimeout)
             let hash = Int(bitPattern: CFHash(el))
             if !visited.insert(hash).inserted { continue }
-            if isSecure(el) { continue }   // never harvest a secure field (isSecure on every element)
+            if isSecure(el) { continue }   // never harvest a secure field
 
             let role = string(el, kAXRoleAttribute)
             if WindowContextFilter.isChrome(role: role) { continue }   // skip sidebar/nav chrome + subtree
@@ -678,35 +803,30 @@ final class AXContextProvider: ContextProvider {
             if let parent { parentOf[hash] = parent }
             depthOf[hash] = depth
 
-            if role == "AXHeading", let label = headingString(el), replyDescriptor.classify(label) != .unknown {
-                flush()                                   // close the previous turn
-                current = (label: label, parts: [])       // open this one
-                headingEls.append(el)
-            } else if role == (kAXStaticTextRole as String), current != nil {
-                // Collect the turn's body text, but drop two AX-echo artefacts the Anthropic-chat
-                // surfaces emit (claude.ai + Electron, runtime-verified 2026-07-10): the speaker label
-                // rendered *again* as a static text ("Claude responded:" — a classifiable label, never
-                // body prose) and a heading's first line echoed as a duplicate leading paragraph. Left in,
-                // both leak the label and duplicate the first sentence into the injected reply-context.
-                // The label test is LENGTH-BOUNDED on purpose: `classify` is a substring match tuned for
-                // short speaker labels ("You said:"), so running it over a full paragraph would silently
-                // drop any body prose that happens to contain such a phrase — e.g. an interlocutor
-                // paragraph quoting "you said". A real label echo is a handful of words.
-                if let s = string(el, kAXValueAttribute) ?? string(el, kAXTitleAttribute),
-                   !s.isEmpty,
-                   !(s.count <= Self.maxSpeakerLabelChars && replyDescriptor.classify(s) != .unknown),
-                   current?.parts.last != s {                 // skip a consecutive duplicate (heading-line echo)
-                    current?.parts.append(s)
-                }
+            let subrole = string(el, kAXSubroleAttribute)
+            // Buttons, menus and tool-call disclosure rows are interface, not message body: skip the
+            // whole subtree (its text would otherwise land in the turn as "Used plugin ..." lines).
+            if replyDescriptor.skipsSubtree(role: role, subrole: subrole) { continue }
+
+            let text: String?
+            if role == "AXHeading" {
+                text = headingString(el)
+            } else if role == (kAXStaticTextRole as String) {
+                text = string(el, kAXValueAttribute) ?? string(el, kAXTitleAttribute)
+            } else {
+                text = nil
+            }
+            if builder.add(ReplyNode(role: role, subrole: subrole, text: text)) {
+                headingEls.append(el)   // a new turn opened at this speaker heading
             }
 
             if depth < ReplyBudget.descentDepth, let children = children(el) {
                 for child in children.reversed() { stack.append((child, depth + 1, el)) }
             }
         }
-        flush()   // close the final open turn
+        let (turns, chromeDropped) = builder.finish()
 
-        return (turns, deepestCommonAncestor(of: headingEls, parentOf: parentOf, depthOf: depthOf))
+        return (turns, chromeDropped, deepestCommonAncestor(of: headingEls, parentOf: parentOf, depthOf: depthOf))
     }
 
     /// The deepest element that is an ancestor of the most turn headings (their DCA when they share one),
@@ -752,9 +872,9 @@ final class AXContextProvider: ContextProvider {
         return Int(count)
     }
 
-    /// Turn on the Electron renderer a11y tree for reply-harvest, once per pid — through the
-    /// SAME ``ManualAccessibilityActivation`` the caret path uses. This was a second copy of that policy
-    /// and it had drifted: it latched the pid *before* the write and threw the result away, so a single
+    /// Turn on the Electron renderer a11y tree for reply-harvest, once per pid — through the SAME
+    /// ``ManualAccessibilityActivation`` the caret path uses. This was a second copy of that policy and
+    /// it had drifted: it latched the pid *before* the write and threw the result away, so a single
     /// transient failure (the app still launching) permanently suppressed the reply harvest for that app,
     /// and it never pruned a terminated pid. Both cost silence — `[reply]: turns=0 emitted=no` reads
     /// exactly like a surface with no transcript.
@@ -795,9 +915,8 @@ final class AXContextProvider: ContextProvider {
 
     /// The host's selected-text range. BOTH halves are load-bearing: `location` is the caret, and
     /// `length` is the one fact that says whether anything is selected — which the `SelectionGate`
-    /// needs, and which this reader used to discard one line before use.
-    /// A non-empty selection reaches the loop from a mouse drag as well as from ⌘A, and only this
-    /// range sees both.
+    /// needs, and which this reader used to discard one line before use. A non-empty selection reaches
+    /// the loop from a mouse drag as well as from ⌘A, and only this range sees both.
     private func selectedRange(_ element: AXUIElement) -> CFRange? {
         var ref: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, &ref) == .success,
@@ -846,9 +965,20 @@ final class AXContextProvider: ContextProvider {
         return (value as! AXUIElement)
     }
 
-    private func stamp(for window: AXUIElement) -> WindowStamp {
+    private func stamp(for window: AXUIElement, focused: AXUIElement) -> WindowStamp {
+        var pageURL: String?
+        if let area = cachedWebArea(for: focused) {
+            _ = AXUIElementSetMessagingTimeout(area.element, SiteBudget.perCallTimeout)
+            pageURL = Self.url(area.element)
+        }
         var pid: pid_t = 0
         _ = AXUIElementGetPid(window, &pid)
-        return WindowStamp(pid: pid, windowHash: Int(bitPattern: CFHash(window)))
+        _ = AXUIElementSetMessagingTimeout(window, Budget.perCallTimeout)
+        var ref: CFTypeRef?
+        let title = AXUIElementCopyAttributeValue(window, kAXTitleAttribute as CFString, &ref) == .success
+            ? ref as? String : nil
+        return WindowStamp(pid: pid, windowHash: Int(bitPattern: CFHash(window)),
+                           focusedHash: Int(bitPattern: CFHash(focused)), title: title,
+                           pageURL: pageURL)
     }
 }

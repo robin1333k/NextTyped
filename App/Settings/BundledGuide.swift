@@ -40,6 +40,7 @@ enum BundledGuide: String, Hashable {
     func open(in bundle: Bundle = .main) -> Bool {
         if let window = Self.windows[self] {
             if window.isMiniaturized { window.deminiaturize(nil) }
+            DockPresenceController.windowOpened(window)
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return true
@@ -58,6 +59,8 @@ enum BundledGuide: String, Hashable {
                                                queue: .main) { _ in
             MainActor.assumeIsolated { Self.windows[self] = nil }
         }
+        DockPresenceController.trackClose(of: window)
+        DockPresenceController.windowOpened(window)
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         return true
@@ -82,7 +85,7 @@ enum BundledGuide: String, Hashable {
         guard !open() else { return }
         let alert = NSAlert()
         alert.messageText = "\(title) could not be opened"
-        alert.informativeText = "The file is missing from this copy of NextTyped. Reinstall the app, or read docs/\(rawValue).md in the GitHub repository."
+        alert.informativeText = "The file is missing from this copy of NextTyped. Reinstall the app from the DMG, or ask the developer for docs/\(rawValue).md."
         alert.runModal()
     }
 }

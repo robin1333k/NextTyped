@@ -9,11 +9,14 @@ struct NaturalLanguageIdentifier: LanguageIdentifying {
         guard letters > 0 else { return nil }
         let recognizer = NLLanguageRecognizer()
         recognizer.processString(text)
-        let top = recognizer.languageHypotheses(withMaximum: 2)
+        // Eight hypotheses, not two: the writing-languages list picks among them.
+        let ranked = recognizer.languageHypotheses(withMaximum: 8)
             .sorted { $0.value > $1.value }
+        let top = Array(ranked.prefix(2))
         guard let first = top.first else { return nil }
         return LanguageReading(tag: first.key.rawValue, probability: first.value,
                                runnerUpProbability: top.dropFirst().first?.value ?? 0,
-                               letterCount: letters)
+                               letterCount: letters,
+                               hypotheses: ranked.map { LanguageHypothesis(tag: $0.key.rawValue, probability: $0.value) })
     }
 }

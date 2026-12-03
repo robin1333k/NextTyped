@@ -1,5 +1,5 @@
-/// The shipped bilingual **common-word denylist**: the "not common" half of
-/// *characteristic = frequent-for-you ∧ not common*.
+/// The shipped bilingual **common-word denylist**: the "not common" half of *characteristic =
+/// frequent-for-you ∧ not common*.
 ///
 /// Three properties are load-bearing:
 ///

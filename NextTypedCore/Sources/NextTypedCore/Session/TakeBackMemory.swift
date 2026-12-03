@@ -8,8 +8,8 @@ import Foundation
 /// it. Arrowing back leaves `T` right of the caret and is not a take-back. No clock: the anchor lives
 /// until a focus change, a pause or a temporary quiet clears it, or 16 newer accepts push it out.
 ///
-/// Gate-only state in process memory: never stored, never in the prompt, and the gate token
-/// carries `T`'s length, never its text.
+/// Gate-only state in process memory: never stored, never in the prompt, and the gate token carries
+/// `T`'s length, never its text.
 struct TakeBackMemory: Sendable, Equatable {
     static let capacity = 16
 

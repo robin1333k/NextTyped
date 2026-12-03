@@ -11,7 +11,7 @@ public struct DiagnosticsSafeString: Sendable, Equatable {
         validated(raw, allowed: { $0.isASCII && ($0.isNumber || ".() -".contains($0)) }, max: 40)
     }
 
-    /// `[0-9A-Za-z.-]{1,40}` that starts with `Apple M` or `Intel`, the only chip families the app
+    /// `[0-9A-Za-z .-]{1,40}` that starts with `Apple M` or `Intel`, the only chip families the app
     /// runs on. Any other string renders as `invalid`.
     public static func chip(_ raw: String) -> DiagnosticsSafeString {
         let safe = validated(raw, allowed: { $0.isASCII && ($0.isLetter || $0.isNumber || ". -".contains($0)) }, max: 40)
@@ -39,10 +39,10 @@ public struct DiagnosticsSafeString: Sendable, Equatable {
     private init(rendered: String) { self.rendered = rendered }
 }
 
-/// The diagnostics report: a value built only from typed fields and
-/// closed-set values, rendered to plain text by ``render()``. No field takes free text from the typing
-/// path. The builder takes no `TypingContext`, no prediction inputs and no raw log line other than
-/// through ``DiagnosticsTagTally``.
+/// The diagnostics report: a value built only from typed fields and closed-set values, rendered to
+/// plain text by ``render()``. No field takes free text from the typing path. The builder takes no
+/// `TypingContext`, no prediction inputs and no raw log line other than through
+/// ``DiagnosticsTagTally``.
 public struct DiagnosticsReport: Sendable, Equatable {
     public enum SigningKind: String, Sendable { case developer, adhoc, developerID, unknown }
     public enum PermissionState: String, Sendable {
@@ -124,15 +124,29 @@ public struct DiagnosticsReport: Sendable, Equatable {
     public var settings: Settings
     public var lastCrash: LastCrash?
     public var tally: [DiagnosticsTagTally.Entry]
+    /// P50 and P90 per latency series since launch. Numbers only.
+    public var latency: [LatencySummary]
+    /// Whole percents from the usage statistics, `nil` while there is nothing to state. Numbers only.
+    public var keptSharePercent: Int?
+    public var suggestedSharePercent: Int?
+    /// The newest lifecycle lines (``LifecycleLog/reportLineCount``). Entries are typed values, so
+    /// the report prints only closed tokens, pids and timestamps.
+    public var lifecycle: [LifecycleEntry]
 
     public init(exportedAt: String, appVersion: DiagnosticsSafeString, appBuild: DiagnosticsSafeString,
                 system: System, signing: SigningKind, accessibility: PermissionState,
                 screenRecording: PermissionState, model: Model, settings: Settings,
-                lastCrash: LastCrash?, tally: [DiagnosticsTagTally.Entry]) {
+                lastCrash: LastCrash?, tally: [DiagnosticsTagTally.Entry],
+                keptSharePercent: Int? = nil, suggestedSharePercent: Int? = nil,
+                lifecycle: [LifecycleEntry] = [], latency: [LatencySummary] = []) {
+        self.latency = latency
+        self.keptSharePercent = keptSharePercent.map { min(max($0, 0), 100) }
+        self.suggestedSharePercent = suggestedSharePercent.map { min(max($0, 0), 100) }
         self.exportedAt = exportedAt; self.appVersion = appVersion; self.appBuild = appBuild
         self.system = system; self.signing = signing; self.accessibility = accessibility
         self.screenRecording = screenRecording; self.model = model; self.settings = settings
         self.lastCrash = lastCrash; self.tally = tally
+        self.lifecycle = Array(lifecycle.suffix(LifecycleLog.reportLineCount))
     }
 
     public static let footer = "This report holds no text you typed and no personalization data."
@@ -195,6 +209,10 @@ public struct DiagnosticsReport: Sendable, Equatable {
             out.append("none")
         }
         out.append("")
+        out.append("Usage")
+        out.append("Kept after 30 s: \(keptSharePercent.map { "\($0) %" } ?? "not measured")")
+        out.append("Share of text from suggestions: \(suggestedSharePercent.map { "\($0) %" } ?? "none")")
+        out.append("")
         out.append("Status counts")
         if tally.isEmpty {
             out.append("none")
@@ -205,6 +223,20 @@ public struct DiagnosticsReport: Sendable, Equatable {
                 case .other: out.append("other \(e.count)")
                 }
             }
+        }
+        out.append("")
+        out.append("Latency (ms, since launch)")
+        if latency.isEmpty {
+            out.append("none")
+        } else {
+            for l in latency { out.append("\(l.series.name) p50=\(l.p50) p90=\(l.p90) n=\(l.count)") }
+        }
+        out.append("")
+        out.append("Lifecycle (last \(LifecycleLog.reportLineCount) lines)")
+        if lifecycle.isEmpty {
+            out.append("none")
+        } else {
+            out.append(contentsOf: lifecycle.map(\.line))
         }
         out.append("")
         out.append(Self.footer)

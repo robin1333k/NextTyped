@@ -49,6 +49,7 @@ public enum SettingsStatusSummary {
         paused: Bool,
         quiets: [Quiet],
         residency: ModelResidencyPolicy.ModelState,
+        lowMemoryHold: Bool = false,
         now: Date
     ) -> [StatusLine] {
         var result: [StatusLine] = []
@@ -63,7 +64,11 @@ public enum SettingsStatusSummary {
                 text: "Quiet in \(quiet.appName) for \(remaining(quiet, now: now))",
                 action: .resumeApp(bundleID: quiet.bundleID)))
         }
-        if residency == .unloaded {
+        if lowMemoryHold {
+            result.append(StatusLine(
+                kind: .off, text: "Model unloaded: memory is low. It reloads when enough memory is free.",
+                action: nil))
+        } else if residency == .unloaded {
             result.append(StatusLine(
                 kind: .off, text: "Model unloaded to save memory. It reloads when you type.", action: nil))
         }

@@ -1,7 +1,7 @@
 import Testing
 @testable import NextTypedCore
 
-@Suite("SentenceStartCase — capitalize a provable sentence opening (output-quality/02)")
+@Suite("SentenceStartCase — capitalize a provable sentence opening")
 struct SentenceStartCaseTests {
 
     // MARK: Signal 1 — the caret sits at a sentence opening
@@ -155,5 +155,23 @@ struct SentenceStartCaseTests {
     @Test("an empty prefix is a no-op — a document start belongs to the running-thought gate")
     func documentStartIsANoOp() {
         #expect(SentenceStartCase.apply(to: "dann kam er", textBeforeCaret: "") == "dann kam er")
+    }
+
+    // MARK: A period inside a token is not a sentence end
+
+    @Test("a flush ghost after a period glued to a token is not capitalized")
+    func periodInsideATokenOpensNothing() {
+        #expect(SentenceStartCase.apply(to: "app today", textBeforeCaret: "Visit www.nexttyped.")
+                == "app today")
+        #expect(SentenceStartCase.apply(to: "json", textBeforeCaret: "Edit config.") == "json")
+        #expect(SentenceStartCase.apply(to: "google", textBeforeCaret: "Go to www.") == "google")
+    }
+
+    @Test("a real sentence end with a space still capitalizes")
+    func realSentenceEndStillCapitalizes() {
+        #expect(SentenceStartCase.apply(to: " we ship", textBeforeCaret: "It works.")
+                == " We ship")
+        #expect(SentenceStartCase.apply(to: "we ship", textBeforeCaret: "It works. ")
+                == "We ship")
     }
 }

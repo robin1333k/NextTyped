@@ -2,8 +2,8 @@ import AppKit
 import NextTypedCore
 import SwiftUI
 
-/// The paged onboarding window: Try Tab, Permission, Model, Practice, with page dots and Back.
-/// Which page shows is the pure-Core `OnboardingFlow`; this view feeds it buttons and the Accessibility
+/// The paged onboarding window: Try Tab, Permission, Model, Practice, with page dots and Back. Which
+/// page shows is the pure-Core `OnboardingFlow`; this view feeds it buttons and the Accessibility
 /// state, which it polls once a second while the Permission page shows.
 struct OnboardingView: View {
     @StateObject private var permissions = PermissionsModel()
@@ -90,9 +90,9 @@ struct OnboardingView: View {
 
 // MARK: - Try Tab
 
-/// A canned completion drawn in our own window. No model runs and no permission is needed: a
-/// local key monitor maps the pressed chord through the user's bindings and steps the Core `TabDemo`.
-/// The demo is plain text, not an editable field, so the loop never reads or harvests it.
+/// A canned completion drawn in our own window. No model runs and no permission is needed: a local
+/// key monitor maps the pressed chord through the user's bindings and steps the Core `TabDemo`. The
+/// demo is plain text, not an editable field, so the loop never reads or harvests it.
 struct TryTabPage: View {
     @State private var demo = TabDemo()
     @State private var monitor: Any?
@@ -138,7 +138,7 @@ struct TryTabPage: View {
 
     private var keys: (word: String, all: String) {
         let bindings = AppSettingsStore().interceptBindings
-        return (bindings[.acceptWord].label, bindings[.acceptAll].label)
+        return (bindings[.acceptWord]?.label ?? "", bindings[.acceptAll]?.label ?? "")
     }
 
     private func installMonitor() {
@@ -241,8 +241,8 @@ struct PermissionSwitchDrawing: View {
 
 // MARK: - Model
 
-/// Size and source of the model, download progress in MB, the free-disk refusal and the licence line
-/// . The download itself is the engine's launch preload; this page only shows it.
+/// Size and source of the model, download progress in MB, the free-disk refusal and the licence
+/// line. The download itself is the engine's launch preload; this page only shows it.
 struct ModelPage: View {
     @ObservedObject var coordinator: AppCoordinator
 
@@ -301,6 +301,12 @@ struct ModelPage: View {
                 ProgressView().controlSize(.small)
                 Text(coordinator.modelLoadState.menuLabel).font(.subheadline)
             }
+        case .heldForMemory:
+            Text("\(coordinator.modelLoadState.menuLabel). \(coordinator.modelLoadState.menuDetail ?? "")")
+                .font(.subheadline).foregroundStyle(.secondary)
+        case .missing:
+            Text("\(coordinator.modelLoadState.menuLabel). \(coordinator.modelLoadState.menuDetail ?? "")")
+                .font(.subheadline).foregroundStyle(.secondary)
         case .ready, .unloaded:
             Label("Model ready.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         case .failed:
@@ -317,8 +323,8 @@ struct ModelPage: View {
 
 // MARK: - Practice
 
-/// The real loop in a practice field (`TabPracticeStepView`), last. It needs the permission and a
-/// model that can predict, or no ghost can appear.
+/// The real loop in a practice field (`TabPracticeStepView`), last. It needs the permission and a model
+/// that can predict, or no ghost can appear.
 struct PracticePage: View {
     @ObservedObject var coordinator: AppCoordinator
     @ObservedObject var permissions: PermissionsModel

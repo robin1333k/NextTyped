@@ -1,7 +1,7 @@
-/// Output gate against invented numbers and dates. A base model completing "Der Termin
-/// ist am" happily writes "14. Mai 2024" although nothing in the document says so. In the quality-gap
-/// probe 7 of 40 real-app ghosts and 8 of 40 offline ghosts carried such a number.
-/// None of the 40 true continuations contained a digit, so the guard costs no accepted word.
+/// Output gate against invented numbers and dates. A base model completing "Der Termin ist am"
+/// happily writes "14. Mai 2024" although nothing in the document says so. In the quality-gap probe 7
+/// of 40 real-app ghosts and 8 of 40 offline ghosts carried such a number. None of the 40 true
+/// continuations contained a digit, so the guard costs no accepted word.
 ///
 /// A token is **unsupported** when it is
 ///   - a digit run that does not occur as a whole digit run in the support text, or
@@ -13,6 +13,8 @@
 /// Two deliberate choices:
 ///   - Month and weekday names count only when capitalised. "may", "march" and "sun" are ordinary
 ///     lowercase words in English. German names are nouns and always capitalised.
+///   - "May", "March" and "August" count only when a number follows ("May 5", "March 2026"),
+///     because a capital also marks the start of every English sentence ("May I ask").
 ///   - A day number of one or two digits, optionally followed by a period, passes when the very next
 ///     word is a month name that the support text contains ("am 3. März" after a prefix with "März").
 ///     The month is the anchor; the day is the ordinary way to write it.
@@ -69,12 +71,12 @@ public enum UnsupportedNumberGuard {
         let tokens = tokenize(chars)
 
         // Only tokens that reach into the continuation can be cut.
-        let candidates = tokens.filter { $0.end > tailCount && isCandidate($0) }
-        guard !candidates.isEmpty else { return Verdict(text: continuation) }
+        let hasCandidate = tokens.indices.contains { tokens[$0].end > tailCount && isCandidate(at: $0, in: tokens) }
+        guard hasCandidate else { return Verdict(text: continuation) }
 
         let support = SupportIndex(texts: [textBeforeCaret] + supportingText)
 
-        for (index, token) in tokens.enumerated() where token.end > tailCount && isCandidate(token) {
+        for (index, token) in tokens.enumerated() where token.end > tailCount && isCandidate(at: index, in: tokens) {
             if isSupported(token, at: index, in: tokens, support: support) { continue }
             let cut = max(token.start, tailCount) - tailCount
             let kept = String(continuation.prefix(cut))
@@ -111,12 +113,23 @@ public enum UnsupportedNumberGuard {
         }
     }
 
-    private static func isCandidate(_ token: Token) -> Bool {
+    private static func isCandidate(at index: Int, in tokens: [Token]) -> Bool {
+        let token = tokens[index]
         switch token.kind {
         case .digits: return true
-        case .letters: return isDateName(token.text)
+        case .letters:
+            guard isDateName(token.text) else { return false }
+            guard ambiguousEnglishMonths.contains(token.text.lowercased()) else { return true }
+            // "May", "March" and "August" are also ordinary capitalised words at a sentence start,
+            // so they count as a month only when a number follows: "May 5", "March 2026".
+            guard index + 1 < tokens.count else { return false }
+            let next = tokens[index + 1]
+            return next.kind == .digits && next.start - token.end <= 2
         }
     }
+
+    /// English month names that are also everyday words ("May I ask", "March on", "August" as a name).
+    private static let ambiguousEnglishMonths: Set<String> = ["may", "march", "august"]
 
     /// Capitalised only (see the type comment).
     private static func isDateName(_ word: String) -> Bool {

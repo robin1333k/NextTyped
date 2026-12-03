@@ -1,12 +1,12 @@
 import NextTypedCore
 
-/// The words for `SurfaceStatus`. UI text lives in the App, not in Core (the
-/// `CompletionLength` precedent). One line each, with the app's display name where the line is about it.
+/// The words for `SurfaceStatus`. UI text lives in the App, not in Core (the `CompletionLength`
+/// precedent). One line each, with the app's display name where the line is about it.
 enum SurfaceStatusText {
-    static func line(for status: SurfaceStatus, appName: String?) -> String {
+    static func line(for status: SurfaceStatus, appName: String?, pausedLine: String = "Paused") -> String {
         let app = appName ?? "this app"
         switch status {
-        case .paused: return "Paused"
+        case .paused: return pausedLine
         case .accessibilityMissing: return "Needs Accessibility permission"
         case .modelNotReady: return "Waiting for the model"
         case .globalOff: return "Turned off in Settings"

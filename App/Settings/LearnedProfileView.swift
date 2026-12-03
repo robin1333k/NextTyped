@@ -1,8 +1,8 @@
 import NextTypedCore
 import SwiftUI
 
-/// "What NextTyped has learned from you" — the transparency half of an **encrypted**
-/// store.
+/// "What NextTyped has learned from you": the user can read what an **encrypted**
+/// store holds, through the app.
 ///
 /// The alternative was a plaintext file the user could open in any editor (radical transparency, no
 /// encryption). This gives both: the profile stays encrypted at rest, and everything in it is legible
@@ -14,6 +14,7 @@ struct LearnedProfileView: View {
     let onClose: () -> Void
 
     @State private var profile: StyleProfile?
+    @State private var removalFailed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -26,14 +27,20 @@ struct LearnedProfileView: View {
                 }
             }
 
-            // This list is the transparency promise. Listing sentences that will not survive
-            // the quit without saying so breaks it more quietly than not listing them at all
-            // , so the warning sits above the content it qualifies.
+            // This list is the transparency promise. Listing sentences that will not survive the quit
+            // without saying so breaks it more quietly than not listing them at all, so the warning
+            // sits above the content it qualifies.
             if coordinator.learnedProfileIsUnreadable {
                 ProfileNotSavingNotice(title: "None of this is being saved")
             }
 
-            if let profile, !profile.exemplars.isEmpty || !profile.terms.isEmpty {
+            if removalFailed {
+                Text("That could not be removed. The item is still saved.")
+                    .font(.subheadline).foregroundStyle(.orange)
+                    .accessibilityIdentifier("learned-removal-failed")
+            }
+
+            if let profile, profile.hasLearnedItems {
                 content(profile)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
@@ -59,29 +66,71 @@ struct LearnedProfileView: View {
 
     private var subtitle: String {
         guard let profile else { return "Reading the encrypted profile…" }
-        return "\(profile.exemplars.count) sentences · \(profile.terms.count) words and phrases"
+        return "\(profile.exemplars.count) sentences · \(profile.terms.count) words and phrases · \(profile.keptAsWritten.count) kept as written"
     }
 
     private func content(_ profile: StyleProfile) -> some View {
         List {
-            Section("Your sentences") {
-                // Newest first — that is the voice the retrieval weights highest.
-                ForEach(Array(profile.exemplars.reversed().enumerated()), id: \.offset) { _, exemplar in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(exemplar.text)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let language = exemplar.language {
-                            Text(language).font(.subheadline).foregroundStyle(.secondary)
+            if !profile.exemplars.isEmpty {
+                Section("Your sentences") {
+                    // Newest first: that is the voice the retrieval weights highest. The index is the
+                    // position in the stored list, which `remove` needs.
+                    ForEach(Array(profile.exemplars.enumerated().reversed()), id: \.offset) { index, exemplar in
+                        row(label: exemplar.text, kind: "sentence", item: .exemplar(index: index, text: exemplar.text)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(exemplar.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if let language = exemplar.language {
+                                    Text(language).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
                 }
             }
-            Section("Words and phrases you use") {
-                Text(profile.characteristicTerms.prefix(80).joined(separator: " · "))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            if !profile.terms.isEmpty {
+                Section("Words and phrases you use") {
+                    ForEach(profile.characteristicTerms.prefix(80), id: \.self) { term in
+                        row(label: term, kind: "word", item: .term(term)) {
+                            Text(term).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if !profile.keptAsWritten.isEmpty {
+                Section("Words you kept as written") {
+                    ForEach(profile.keptAsWritten.sorted(), id: \.self) { word in
+                        row(label: word, kind: "kept word", item: .keptWord(word)) {
+                            Text(word).foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
         }
         .listStyle(.inset)
+    }
+
+    private func row<Content: View>(
+        label: String, kind: String, item: LearnedItem, @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: .top) {
+            content()
+            Spacer(minLength: 8)
+            Button {
+                Task { await remove(item) }
+            } label: {
+                Image(systemName: "minus.circle")
+            }
+            .buttonStyle(.borderless)
+            .help("Remove this \(kind)")
+            .accessibilityLabel("Remove \(kind) \(label)")
+        }
+    }
+
+    private func remove(_ item: LearnedItem) async {
+        let removed = await coordinator.removeLearnedItem(item)
+        removalFailed = !removed
+        // Re-read on a failure too: the store is the truth, and a stale row must not stay clickable.
+        profile = await coordinator.learnedProfile()
     }
 }

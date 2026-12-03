@@ -58,7 +58,6 @@ import Testing
     }
 
     @Test func aContentFreeMiddleNeverStops() {
-        // Guard order mirrors ClauseStop: no word character yet ⇒ nothing to judge.
         #expect(FIMStop.check(middle: "\n", suffix: "\n over the lazy dog.") == .keepDecoding)
         #expect(FIMStop.check(middle: "   ", suffix: "   spans plenty of chars") == .keepDecoding)
     }
@@ -88,7 +87,6 @@ import Testing
     }
 
     @Test func finalizeNeverEmitsANewline() {
-        // a suggestion must never insert a Return (chat compose fields SEND on Return).
         let result = FIMStop.finalize(middle: "\nzwei\nZeilen", suffix: " Ende.", maxWords: 5)
         #expect(result == " zwei Zeilen")
         #expect(!(result ?? "").contains { $0.isNewline })

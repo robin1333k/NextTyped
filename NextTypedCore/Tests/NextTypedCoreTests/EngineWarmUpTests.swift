@@ -1,8 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// `EngineWarmUp` decides when the engine runs its one throwaway predict after a model load and
-/// what the always-compiled `[mlx]: warm-up` line says.
+/// `EngineWarmUp` decides when the engine runs its one throwaway predict after a model load and what
+/// the always-compiled `[mlx]: warm-up` line says.
 @Suite struct EngineWarmUpTests {
 
     @Test func readyStartsTheWarmUp() {

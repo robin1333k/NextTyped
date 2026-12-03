@@ -147,7 +147,6 @@ import Testing
         #expect(rebuilds >= 1 && rebuilds <= 3)
     }
 
-    // MARK: commitDecision — commit-after-prefill (narrow invalidation)
 
     @Test func cleanDecodeCommitsAndTrimsTheGeneratedKV() {
         // The ordinary path: prefill landed, decode finished; trim the generated-token KV so the cache
@@ -159,10 +158,10 @@ import Testing
     }
 
     @Test func aDecodePhaseCancelAfterPrefillCommitsNotInvalidates() {
-        // THE regression guard against the old blanket-invalidate bug. A decode-phase cancel used to leave
-        // `committed == false` → blanket invalidate, wiping a perfectly-valid prompt cache on every
-        // keystroke-burst (the 896 ms-rebuild death-spiral). Post-prefill the cache validly holds the
-        // prompt, so a cancel must COMMIT (warm the cache), never invalidate — on either branch.
+        // A decode-phase cancel used to leave `committed == false` → blanket invalidate, wiping a
+        // perfectly-valid prompt cache on every keystroke-burst (the 896 ms-rebuild death-spiral).
+        // Post-prefill the cache validly holds the prompt, so a cancel must COMMIT (warm the cache),
+        // never invalidate — on either branch.
         #expect(PrefixReuse.commitDecision(branch: .reuse, prefillLanded: true, generatedKV: 1)
             == .commit(trim: 1))
         #expect(PrefixReuse.commitDecision(branch: .rebuild, prefillLanded: true, generatedKV: 2)
@@ -170,9 +169,7 @@ import Testing
     }
 
     @Test func aLandedPrefillNeverInvalidates() {
-        // The whole point of commit-after-prefill, asserted exhaustively: once the prefill lands, NO input — any
-        // branch, any generated-KV count — yields `.invalidate`. This is the property that breaks the
-        // death-spiral.
+        // This is the property that breaks the death-spiral.
         for branch in [PrefixReuse.Branch.reuse, .rebuild] {
             for gen in [0, 1, 5, 24] {
                 let action = PrefixReuse.commitDecision(
@@ -208,9 +205,7 @@ import Testing
     // MARK: rebuildCause — instrumentation cause-tag
 
     @Test func rebuildOnAnEmptyCacheIsTaggedEmpty() {
-        // No prior cache: first predict, post-invalidation, or post-context-switch. This is the
-        // "empty-cache-after-cancel" bucket must read ~zero once
-        // commit-after-prefill is correct (a cancel WARMS the cache rather than emptying it).
+        // No prior cache: first predict, post-invalidation, or post-context-switch.
         #expect(PrefixReuse.rebuildCause(cachedTokens: 0) == .emptyCache)
     }
 
@@ -290,8 +285,8 @@ import Testing
     }
 
     @Test func reuseModeTrimmableCacheTrimReusesAndIgnoresSnapshotFlag() {
-        // All-attention cache: the trim path. The snapshot flag is irrelevant here —
-        // trimmable caches never snapshot-reuse (trim is correct and cheaper).
+        // The snapshot flag is irrelevant here — trimmable caches never snapshot-reuse (trim is
+        // correct and cheaper).
         let plan = PrefixReuse.Plan.reuse(reuseTokens: 5, trimFromCache: 0)
         for enabled in [true, false] {
             #expect(PrefixReuse.reuseMode(
@@ -307,8 +302,6 @@ import Testing
     }
 
     @Test func reuseModeNonTrimmablePureAppendSnapshotReusesWhenEnabled() {
-        // The hybrid snapshot win: a non-trimmable hybrid cache, a pure append (trimFromCache == 0), a snapshot
-        // on hand, flag on → restore-and-prefill-delta instead of a full rebuild.
         #expect(PrefixReuse.reuseMode(
             plan: .reuse(reuseTokens: 7, trimFromCache: 0), cacheTrimmable: false, haveCache: true,
             snapshotCoverage: 7, snapshotReuseEnabled: true)

@@ -2,22 +2,19 @@ import Testing
 import MLX
 import MLXLMCommon
 
-///  staged-rollout ladder, **step 2** — a regression guard on the `copy()` + `eval` snapshot
-/// mechanics that `MLXPredictionEngine` relies on. It pins that a snapshot is a **separate cache object**
-/// whose **offset is independent** of the working cache and whose **materialised state is stable** across a
-/// realistic decode (append) and a restore-then-append cycle — i.e. the engine can snapshot the clean
-/// prompt cache, decode on the working copy, and restore the snapshot for a pure-append reuse without the
-/// decode bleeding into it. Exercised on both cache flavours the shipping hybrid (Qwen3.5-2B-Base) uses:
-/// `KVCacheSimple` (the full-attention layers) and `MambaCache` (the linear/SSM layers).
+/// It pins that a snapshot is a **separate cache object** whose **offset is independent** of the working
+/// cache and whose **materialised state is stable** across a realistic decode (append) and a
+/// restore-then-append cycle — i.e. the engine can snapshot the clean prompt cache, decode on the working
+/// copy, and restore the snapshot for a pure-append reuse without the decode bleeding into it. Exercised on
+/// both cache flavours the shipping hybrid (Qwen3.5-2B-Base) uses: `KVCacheSimple` (the full-attention
+/// layers) and `MambaCache` (the linear/SSM layers).
 ///
 /// **Scope note (do not overclaim).** The cache's public API only ever *appends* — `update` scatters at
 /// indices ≥ `offset` and grows/reallocates when the buffer is full, and `MambaCache` rebinds whole state
 /// slots — so a test built on it cannot force an in-place overwrite of the snapshot's *own* region. This
 /// therefore proves object/offset independence + value-stability-under-decode, **not** a full byte-level
-/// de-aliasing under an arbitrary in-place mutation. The **authoritative numeric proof** of reuse
-/// correctness — snapshot-reuse == a no-snapshot chunked prefill, with a `dirty-continue` control that
-/// reproduces the snapshot-reuse corruption — is the offline probe, which runs the
-/// real model decode. The two together are the ladder's step 2; this is the cheap Swift-side guard.
+/// de-aliasing under an arbitrary in-place mutation. The two together are the ladder's step 2; this is the
+/// cheap Swift-side guard.
 ///
 /// These touch MLX/Metal at runtime, so they live in the app-linked `NextTypedTests` target (run via
 /// `xcodebuild test`), not the pure `NextTypedCore` suite. They need no model weights.

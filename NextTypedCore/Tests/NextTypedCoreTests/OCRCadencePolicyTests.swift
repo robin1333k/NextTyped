@@ -49,8 +49,6 @@ import Testing
     // MARK: proactive gating
 
     @Test func newWritingSurfaceRunsImmediately() {
-        // Without this the first prediction in every new context lacks OCR context entirely — the
-        // reason the lazy serve-stale cadence was rejected.
         #expect(OCRCadencePolicy.decide(input(isNewSurface: true)) == .runNewSurface)
     }
 

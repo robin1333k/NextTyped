@@ -1,12 +1,12 @@
-/// The **continuation buffer** the prediction engine returns for one decode: the *full decoded clause*, of which Core paints only a `DisplayWindow` and from
-/// which `Tab` peels word by word with no re-inference.
+/// The **continuation buffer** the prediction engine returns for one decode — the *full decoded
+/// clause*, of which Core paints only a `DisplayWindow` and from which `Tab` peels word by word
+/// with no re-inference.
 ///
 /// The cap lives in Core rather than on the engine because it is not only a decode-loop safety
-/// bound: `LongRangeCopyGuard.thresholdTokens` is *justified* by it (N = 8 is "the
-/// longest run a single decode can produce"), and that relationship decides whether the guard's
-/// head-keeping trim can execute at all. With the constant private to `MLXPredictionEngine`, Core
-/// could not see the number its own bar is argued from, and raising the cap would silently change
-/// what the guard does. This type owns the value.
+/// bound: `LongRangeCopyGuard.thresholdTokens` is *justified* by it, and that relationship decides
+/// whether the guard's head-keeping trim can execute at all. With the constant private to
+/// `MLXPredictionEngine`, Core could not see the number its own bar is argued from, and raising
+/// the cap would silently change what the guard does.
 public enum ContinuationBuffer {
 
     /// The most words one decode may return as the buffer.

@@ -46,6 +46,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let ok = (try? MoveToApplications.installCopy(of: source, into: target)) != nil
             exit(ok ? 0 : 1)
         }
+        // `--print-permissions`: print the live Accessibility and Screen Recording verdicts for this
+        // bundle's code identity and quit, so `scripts/verify-grants-survive-rebuild.sh` can compare
+        // them across a rebuild. Prompts for nothing, starts no loop.
+        if CommandLine.arguments.contains("--print-permissions") {
+            print("accessibility=\(Permissions.hasAccessibility) screen-recording=\(Permissions.hasScreenRecording)")
+            exit(0)
+        }
         // `--choose-target <system-dir> <home>`: print the directory the move would use.
         if let i = CommandLine.arguments.firstIndex(of: "--choose-target"), CommandLine.arguments.count > i + 2 {
             let dir = MoveToApplications.chooseTargetDirectory(
@@ -54,6 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
 #endif
+        // First line of the always-on lifecycle log: what the previous run ended on, then this launch.
+        LifecycleRecorder.shared.noteLaunch()
         // The policy decides: no updater under the harness or the fake engine.
         UpdateController.shared.start()
         Task { await coordinator.start() }
@@ -73,7 +82,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.ignoresMouseEvents = true
         window.hasShadow = false
         window.collectionBehavior = [.stationary, .ignoresCycle, .transient]
-        window.contentView = NSHostingView(rootView: DeepLinkSettingsOpener(id: "host"))
+        window.alphaValue = 0
+        let host = NSHostingView(rootView: DeepLinkSettingsOpener(id: "host"))
+        // The window keeps its 1x1 frame instead of growing to the view's size.
+        host.sizingOptions = []
+        window.contentView = host
         window.orderBack(nil)
         deepLinkHostWindow = window
     }
@@ -112,10 +125,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        LifecycleRecorder.shared.noteTerminationRequested()
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
 #if DEBUG
         if SettingsSnapshotRenderer.outputDirectory(from: CommandLine.arguments) != nil { return }
 #endif
+        LifecycleRecorder.shared.noteQuit()
         coordinator.stop()
     }
 }

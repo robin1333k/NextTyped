@@ -92,7 +92,7 @@ import Testing
     @Test func floorKeepsFocusedEditableSurfaces() {
         // The surfaces the app MUST keep working on, none of which may become chrome:
         //   `AXTextArea`  — TextEdit / Apple Notes / Claude Desktop (confirmed) editors.
-        //   `AXTextField` — corrections still flow (it is deliberately excluded from chrome).
+        //   `AXTextField` — corrections still flow.
         //   `AXWebArea` / unknown — claude.ai's compose role was never logged; degrade-to-allow
         //   makes that unknown irrelevant (the denylist's whole point vs. a strict allowlist).
         #expect(WindowContextFilter.isChrome(role: "AXTextArea") == false)
@@ -122,8 +122,8 @@ import Testing
     }
 
     @Test func otherStaticTextIsStillHarvested() {
-        // The regression that matters: `AXStaticText` is the harvest's primary content source
-        // . A long document's surrounding prose must be untouched by the title arm.
+        // The regression that matters: `AXStaticText` is the harvest's primary content
+        // source. A long document's surrounding prose must be untouched by the title arm.
         #expect(WindowContextFilter.isExcludedFromHarvest(role: "AXStaticText", isWindowTitleElement: false) == false)
         #expect(WindowContextFilter.isExcludedFromHarvest(role: "AXTextArea", isWindowTitleElement: false) == false)
         #expect(WindowContextFilter.isExcludedFromHarvest(role: nil, isWindowTitleElement: false) == false)

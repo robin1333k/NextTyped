@@ -15,12 +15,7 @@ public struct ContinuationParts: Equatable, Sendable {
     }
 }
 
-/// Splitting a continuation between the inline head and the bubble overflow
-/// .
-///
-/// This is a **display** split, not a buffer change — exactly the `DisplayWindow` relationship of
-/// the acceptance buffer stays the one whole continuation, so `Tab` keeps peeling words
-/// across the inline→bubble boundary without knowing the split exists.
+/// Splitting a continuation between the inline head and the bubble overflow.
 ///
 /// The App measures how many leading words fit (font metrics aren't pure); the *string* arithmetic —
 /// where to cut, which side keeps the leading space — lives here so it is unit-testable.

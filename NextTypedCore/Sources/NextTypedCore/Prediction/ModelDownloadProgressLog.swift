@@ -5,8 +5,8 @@ import Foundation
 /// The Hub downloader's progress handler fires **far more often than is useful** (hundreds of times over
 /// a ~47 s fetch), so the engine cannot simply log every callback: a flood of lines is a different way of
 /// being unreadable than today's total silence. The *cadence decision* is kept here as a pure, time-free
-/// reducer — the engine passes the fraction and a monotonic timestamp and executes the verdict
-/// — so the rule is unit-testable without a network, a Hub, or a 1.4 GB download.
+/// reducer — the engine passes the fraction and a monotonic timestamp and executes the verdict — so the
+/// rule is unit-testable without a network, a Hub, or a 1.4 GB download.
 ///
 /// **The cadence, and why:**
 ///   - **One line per ~10 % step.** A whole download is then ≤10 lines: enough to see it move, few enough
@@ -20,8 +20,8 @@ import Foundation
 ///   - **0 % is never logged.** The `downloading … from Hub…` line the engine writes immediately before
 ///     already marks the start; a `0%` line one millisecond later says nothing.
 ///
-/// Not a `UserDefaults` knob: unlike the measurement knobs, nothing downstream reads
-/// these lines mechanically, so a second arm would buy nothing.
+/// Not a `UserDefaults` knob: unlike the measurement knobs, nothing downstream reads these lines
+/// mechanically, so a second arm would buy nothing.
 public struct ModelDownloadProgressLog: Sendable {
     /// Where a Hub-path load got its bytes.
     public enum ByteSource: String, Sendable, Equatable {

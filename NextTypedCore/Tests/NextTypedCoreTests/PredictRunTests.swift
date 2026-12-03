@@ -199,7 +199,8 @@ struct PredictRunTests {
 
         init(context: TypingContext? = TypingContext(textBeforeCaret: "Der Zug", bundleID: "com.apple.TextEdit"),
              caretReadout: CaretReadout<TestCaret>? = CaretReadout(caret: TestCaret(tag: "read-by-this-run"),
-                                                                  facts: CaretFacts(hasTextToRight: false))) {
+                                                                  facts: CaretFacts(hasTextToRight: false)),
+             now: @escaping () -> Date = Date.init) {
             let log = self.log
             wait = FakeWait(log: log)
             assembler = FakeAssembler(log: log, answer: context)
@@ -211,7 +212,8 @@ struct PredictRunTests {
             activity = FakeActivity(log: log)
             run = PredictRun(
                 wait: wait, context: assembler, focus: focus, caret: caret,
-                reducer: reducer, spellChecker: spellChecker, engine: engine, activity: activity
+                reducer: reducer, spellChecker: spellChecker, engine: engine, activity: activity,
+                now: now
             )
         }
 
@@ -402,8 +404,8 @@ struct PredictRunTests {
         // fix, or the first word of every line sits permanently outside it.
         #expect(fixture.spellChecker.calls == 1)
         #expect(fixture.engine.calls == 0)
-        // ...and no predict happened, so nothing may keep the model warm or refresh the OCR
-        // cadence. This is the assertion that makes that skip a rule rather than a comment.
+        // ...and no predict happened, so nothing may keep the model warm or refresh the OCR cadence.
+        // This is the assertion that makes that skip a rule rather than a comment.
         #expect(fixture.activity.recorded.isEmpty)
         // The correction still resolves through the one presentation path, carried by an empty suggestion.
         #expect(fixture.reducer.events.last == .predictionArrived(
@@ -510,6 +512,63 @@ struct PredictRunTests {
         await fixture.run.run(trigger: .typing, debounceMs: 80)
 
         #expect(fixture.reducer.events.dropFirst().first == .firstWordsArrived(Suggestion(text: " Ich freue"), fix))
+    }
+
+    // MARK: latency timings
+
+    /// A clock that moves 10 ms on every read, so each timing is a literal.
+    final class SteppingClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var reads = 0
+        func now() -> Date { lock.withLock { defer { reads += 1 }; return Date(timeIntervalSince1970: Double(reads) * 0.01) } }
+    }
+
+    @Test("A streamed early ghost gives first-paint and first-ghost 10 ms, the decode 20 ms")
+    func earlyGhostTimings() async {
+        let clock = SteppingClock()
+        let fixture = Fixture(now: { clock.now() })
+        let ctx = fixture.assembler.answer!
+        fixture.reducer.respond = { event in
+            switch event {
+            case .contextReady: return [.runInference(ctx, wantsCorrection: true, wantsContinuation: true)]
+            case .firstWordsArrived: return [.present(.continuation(" Ich freue"))]
+            default: return []
+            }
+        }
+        fixture.engine.firstWords = Suggestion(text: " Ich freue")
+        fixture.engine.answer = Suggestion(text: " Ich freue mich auf")
+
+        await fixture.run.run(trigger: .typing, debounceMs: 80)
+
+        let a = fixture.activity.recorded.first
+        #expect(abs((a?.firstPaintMs ?? -1) - 10) < 0.001)
+        #expect(abs((a?.firstGhostMs ?? -1) - 10) < 0.001)
+        #expect(abs((a?.elapsedMs ?? -1) - 20) < 0.001)
+    }
+
+    @Test("Without streaming, the first ghost is the end of the decode and there is no first-paint")
+    func lateGhostTimings() async {
+        let clock = SteppingClock()
+        let fixture = Fixture(now: { clock.now() })
+        fixture.predictingRun()
+
+        await fixture.run.run(trigger: .typing, debounceMs: 80)
+
+        let a = fixture.activity.recorded.first
+        #expect(a?.firstPaintMs == nil)
+        #expect(abs((a?.firstGhostMs ?? -1) - 10) < 0.001)
+        #expect(abs((a?.elapsedMs ?? -1) - 10) < 0.001)
+    }
+
+    @Test("An empty answer has no first ghost")
+    func emptyAnswerHasNoGhostTiming() async {
+        let fixture = Fixture()
+        fixture.predictingRun()
+        fixture.engine.answer = Suggestion(text: "")
+
+        await fixture.run.run(trigger: .typing, debounceMs: 80)
+
+        #expect(fixture.activity.recorded.first?.firstGhostMs == nil)
     }
 
     @Test("After an early paint the full decode executes with no caret, so the App reads it again")
@@ -672,8 +731,6 @@ struct PredictRunTests {
         box.task = task
         await task.value
 
-        // A superseded run must neither reset the residency idle clock nor dispatch a stale
-        // `.predictionArrived` — the reducer needs no stale-guard precisely because of this check.
         #expect(fixture.activity.recorded.isEmpty)
         #expect(fixture.reducer.events.count == 1)
     }

@@ -10,10 +10,10 @@
 /// before a word, or after punctuation.
 ///
 /// Language-agnostic: a "word character" is any Unicode letter or number, so German
-/// umlauts/ß and other scripts behave like English (no hardcoded English
-/// assumption). NOTE: this gate only decides *whether* to generate. Whether a mid-text
-/// insertion can be generated *well* is a separate FIM concern, feature-flagged App-side
-/// until a fill-in-the-middle model is wired.
+/// umlauts/ß and other scripts behave like English. NOTE: this gate only decides
+/// *whether* to generate. Whether a mid-text insertion can be generated *well* is a
+/// separate FIM concern, feature-flagged App-side until a fill-in-the-middle model is
+/// wired.
 public enum CaretPositionGate {
     /// - Parameters:
     ///   - before: the character immediately left of the caret, or `nil` at the start of the field.

@@ -76,4 +76,10 @@ import Testing
             residency: .loaded, now: now)
         #expect(lines == [])
     }
+
+    @Test func lowMemoryHoldReplacesTheUnloadedLine() {
+        let lines = SettingsStatusSummary.lines(
+            paused: false, quiets: [], residency: .unloaded, lowMemoryHold: true, now: Date())
+        #expect(lines.map(\.text) == ["Model unloaded: memory is low. It reloads when enough memory is free."])
+    }
 }

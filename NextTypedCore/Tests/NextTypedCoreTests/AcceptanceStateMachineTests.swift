@@ -30,6 +30,14 @@ import Testing
         #expect(sm.handle(.tab) == .insertContinuation(" world"))  // then the word
     }
 
+    @Test func acceptAllUnderACorrectionAppliesOnlyTheCorrection() {
+        let fix = Correction(original: "teh", replacement: "the", charactersBackFromCaret: 3)
+        var sm = AcceptanceStateMachine(continuation: Suggestion(text: " book is"), correction: fix)
+        #expect(sm.handle(.acceptAll) == .applyCorrection(fix))
+        #expect(sm.correction == nil)
+        #expect(sm.continuation == Suggestion(text: " book is"))
+    }
+
     @Test func escapeDismissesEverything() {
         var sm = AcceptanceStateMachine(
             continuation: Suggestion(text: " world"),
@@ -78,8 +86,8 @@ import Testing
     }
 
     @Test func shortWordCompletionSurvives() {
-        // Regression guard for completion-first: a flush single-/two-char completion must
-        // NOT be suppressed by the value gate.
+        // Regression guard for completion-first: a flush single-/two-char completion must NOT be
+        // suppressed by the value gate.
         let sm1 = AcceptanceStateMachine(continuation: Suggestion(text: "d"))
         #expect(sm1.continuation == Suggestion(text: "d"))
         let sm2 = AcceptanceStateMachine(continuation: Suggestion(text: " a"))
@@ -87,7 +95,7 @@ import Testing
     }
 
     @Test func peelingToAPunctuationOnlyRemainderClearsIt() {
-        // After accepting the last real word, a trailing-punctuation remainder (".") must clear so a
+        // After accepting the last real word, a trailing-punctuation remainder (" .") must clear so a
         // further Tab can't insert it.
         var sm = AcceptanceStateMachine(continuation: Suggestion(text: " world ."))
         #expect(sm.handle(.tab) == .insertContinuation(" world"))
@@ -106,8 +114,6 @@ import Testing
     }
 
     @Test func tabSlidesTheWindowForwardWithoutReInference() {
-        // Proof that Tab peels a buffered word and the window reveals
-        // the once-hidden word — no new prediction needed.
         var sm = AcceptanceStateMachine(continuation: Suggestion(text: " one two three four five six"))
         #expect(sm.displayContinuation == Suggestion(text: " one two three four five"))  // "six" hidden
         #expect(sm.handle(.tab) == .insertContinuation(" one"))
@@ -125,9 +131,9 @@ import Testing
     }
 
     @Test func valueGateJudgesTheDisplayWindowNotTheWholeBuffer() {
-        // Regression for the buffer/window split: a buffer whose first 5 SHOWN words are
-        // pure punctuation is junk even though a real word ("really") sits past the window — pre-split
-        // the engine trimmed to 5 so the gate saw only the junk head and dropped it. Must still drop.
+        // Regression for the buffer/window split: a buffer whose first 5 SHOWN words are pure
+        // punctuation is junk even though a real word ("really") sits past the window — pre-split the
+        // engine trimmed to 5 so the gate saw only the junk head and dropped it. Must still drop.
         let junkHead = AcceptanceStateMachine(continuation: Suggestion(text: " ( ) [ ] : really"))
         #expect(junkHead.continuation == nil)
         #expect(junkHead.displayContinuation == nil)
@@ -181,9 +187,9 @@ import Testing
         }
     }
 
-    /// The value gate judges the *window*, so narrowing it can uncover a punctuation-only
-    /// head. `setCompletionLength` re-runs the gate, keeping "`displayContinuation` is non-nil exactly
-    /// when `continuation` is" true rather than leaving an invisible buffer `Tab` would still insert.
+    /// The value gate judges the *window*, so narrowing it can uncover a punctuation-only head.
+    /// `setCompletionLength` re-runs the gate, keeping "`displayContinuation` is non-nil exactly when
+    /// `continuation` is" true rather than leaving an invisible buffer `Tab` would still insert.
     @Test func narrowingToAPunctuationOnlyHeadDropsTheContinuation() {
         var sm = AcceptanceStateMachine(continuation: Suggestion(text: " ( ) [ really"), completionLength: .medium)
         #expect(sm.displayContinuation == Suggestion(text: " ( ) [ really"))
@@ -261,5 +267,51 @@ import Testing
         var sm = AcceptanceStateMachine(continuation: Suggestion(text: "world"))
         #expect(sm.advance(typed: "") == .advanced(exhausted: false))
         #expect(sm.continuation == Suggestion(text: "world"))
+    }
+}
+
+@Suite struct AcceptClauseTests {
+    @Test func acceptClauseInsertsUpToTheCommaAndSlidesTheWindow() {
+        var sm = AcceptanceStateMachine(continuation: Suggestion(text: " wir gehen heim, und dann essen wir"),
+                                        completionLength: .short)
+        #expect(sm.handle(.acceptClause) == .insertContinuation(" wir gehen heim,"))
+        #expect(sm.continuation == Suggestion(text: " und dann essen wir"))
+        #expect(sm.displayContinuation == Suggestion(text: " und dann essen"))
+    }
+
+    @Test func acceptClauseWithoutABoundaryActsLikeAcceptAll() {
+        var sm = AcceptanceStateMachine(continuation: Suggestion(text: " world how"))
+        #expect(sm.handle(.acceptClause) == .insertContinuation(" world how"))
+        #expect(sm.continuation == nil)
+    }
+
+    @Test func acceptClauseUnderACorrectionAppliesOnlyTheCorrection() {
+        let fix = Correction(original: "teh", replacement: "the", charactersBackFromCaret: 3)
+        var sm = AcceptanceStateMachine(continuation: Suggestion(text: " a, b"), correction: fix)
+        #expect(sm.handle(.acceptClause) == .applyCorrection(fix))
+        #expect(sm.continuation == Suggestion(text: " a, b"))
+    }
+
+    @Test func acceptClauseWithNothingShowingPassesThrough() {
+        var sm = AcceptanceStateMachine()
+        #expect(sm.handle(.acceptClause) == .passThrough)
+    }
+
+    @Test func underTheNeitherPickerTheBoundaryStaysAsTheGhost() {
+        var sm = AcceptanceStateMachine(continuation: Suggestion(text: " heim, und dann"),
+                                        trailingPunctuation: .neither)
+        #expect(sm.handle(.acceptClause) == .insertContinuation(" heim"))
+        #expect(sm.continuation == Suggestion(text: ", und dann", heldBackPunctuation: true))
+    }
+
+    @Test func underFullAcceptOnlyTheClauseTakesItsPunctuation() {
+        var sm = AcceptanceStateMachine(continuation: Suggestion(text: " heim, und dann"),
+                                        trailingPunctuation: .fullAcceptOnly)
+        #expect(sm.handle(.acceptClause) == .insertContinuation(" heim,"))
+    }
+
+    @Test func atTheWordStepItTakesTheShownWordPart() {
+        var sm = AcceptanceStateMachine(continuation: Suggestion(text: "haus, und"), completionLength: .word)
+        #expect(sm.handle(.acceptClause) == .insertContinuation("haus,"))
     }
 }

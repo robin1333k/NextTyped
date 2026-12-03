@@ -4,10 +4,8 @@
 /// Two App-layer paths feed it (both lack a host `.font` attribute):
 ///   1. The overlay's existing no-host-font fallback — TextEdit/Notes/claude.ai expose value + caret
 ///      geometry but `kAXAttributedStringForRange` carries no `.font`
-/// .
 ///   2. The Electron/Chromium **text-marker** caret path — the marker attributed string likewise
 ///      carries no font, so the size is derived from the marker rect's line box
-///      (…`).
 ///
 /// Pure Core (plain `Double` points, no AppKit/CoreGraphics): the App passes the AX line box in and
 /// gets a point size out — mirroring the `CaretOverlap`/`GlyphBox` seam convention.

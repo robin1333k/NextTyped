@@ -37,4 +37,23 @@ import Testing
         // Only a tail loop counts; the sequence moved on afterwards.
         #expect(DegenerationGuard.trim([10, 11, 10, 11, 10, 11, 12]) == nil)
     }
+
+    // The engine decodes the trimmed tokens again, so the returned text must carry one cycle.
+    private static let vocab: [Int: String] = [
+        5: "Heute", 10: " und", 11: " dann", 12: " gehen", 13: " wir",
+    ]
+    private static func decode(_ ids: [Int]) -> String { ids.compactMap { vocab[$0] }.joined() }
+
+    @Test func tokenisedGermanLoopDecodesToOneCycle() throws {
+        let looped = [5, 10, 11, 10, 11, 10, 11]
+        #expect(Self.decode(looped) == "Heute und dann und dann und dann")
+        let trimmed = try #require(DegenerationGuard.trim(looped))
+        #expect(Self.decode(trimmed) == "Heute und dann")
+    }
+
+    @Test func nonLoopingGermanSequenceDecodesUnchanged() {
+        let tokens = [5, 10, 11, 12, 13]
+        #expect(DegenerationGuard.trim(tokens) == nil)
+        #expect(Self.decode(tokens) == "Heute und dann gehen wir")
+    }
 }

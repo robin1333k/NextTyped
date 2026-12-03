@@ -9,8 +9,8 @@ import Foundation
 /// from Hub…` and `model ready`. That also made a **stalled** download indistinguishable from a slow one.
 ///
 /// All this class does is *execute* a decision: the cadence lives in the pure-Core
-/// ``ModelDownloadProgressLog``, which is where it is tested. The class exists because the
-/// Hub downloader's `progressHandler` is `@Sendable` and fires off a background thread, so the reducer's
+/// ``ModelDownloadProgressLog``, which is where it is tested. The class exists because the Hub
+/// downloader's `progressHandler` is `@Sendable` and fires off a background thread, so the reducer's
 /// state needs a lock — the engine's actor isolation is unreachable from inside that closure.
 ///
 /// Constructed **only on the Hub path**, so a local-directory load can emit no download line at all.

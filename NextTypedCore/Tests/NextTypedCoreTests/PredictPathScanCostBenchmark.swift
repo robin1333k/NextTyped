@@ -34,7 +34,7 @@ import Foundation
             .deletingLastPathComponent()    // Tests
             .deletingLastPathComponent()    // NextTypedCore
             .deletingLastPathComponent()    // the repo root
-            .appendingPathComponent("NextTypedCore/Tests/Fixtures")
+            .appendingPathComponent("Harness/scenarios/fixtures")
 
         let short = try String(contentsOf: fixtures.appendingPathComponent("short-note-de.txt"), encoding: .utf8)
         let long = try String(contentsOf: fixtures.appendingPathComponent("long-note-de.txt"), encoding: .utf8)
@@ -49,12 +49,12 @@ import Foundation
             let copyGuard = Self.microsecondsPerCall {
                 _ = LongRangeCopyGuard.apply(to: Self.candidate, textBeforeCaret: text)
             }
-            // The sentence-start case guard re-runs arm 1's own scan on the
-            // arrival side, so it belongs in the same bound rather than in a note claiming it is free.
+            // The sentence-start case guard re-runs arm 1's own scan on the arrival side, so it
+            // belongs in the same bound rather than in a note claiming it is free.
             let sentenceCase = Self.microsecondsPerCall {
                 _ = SentenceStartCase.apply(to: Self.candidate, textBeforeCaret: text)
             }
-            print(String(format: "[latency/11] %-8@ chars=%6d  gate=%8.1fus  copy-guard=%8.1fus  case=%8.1fus  total=%8.1fus",
+            print(String(format: "[scan-cost] %-8@ chars=%6d  gate=%8.1fus  copy-guard=%8.1fus  case=%8.1fus  total=%8.1fus",
                          name as NSString, text.count, gate, copyGuard, sentenceCase,
                          gate + copyGuard + sentenceCase))
         }

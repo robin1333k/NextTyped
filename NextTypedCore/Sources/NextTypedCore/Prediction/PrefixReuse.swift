@@ -1,8 +1,7 @@
 /// Pure, token-level decision logic for **prefix-KV-cache reuse** in the on-device prediction engine.
-/// The MLX engine itself lives in the app target and is
-/// inherently untestable (it needs the model + Metal), so the *arithmetic it delegates to* — where the
-/// bugs would hide: off-by-one cache trims, divergence detection, window anchoring — lives here and is
-/// unit-tested with no model.
+/// The MLX engine itself lives in the app target and is inherently untestable (it needs the model +
+/// Metal), so the *arithmetic it delegates to* — where the bugs would hide: off-by-one cache trims,
+/// divergence detection, window anchoring — lives here and is unit-tested with no model.
 ///
 /// Two pieces work together:
 ///   1. ``window(_:max:reanchorStep:)`` picks the prompt token window with a **stable front**, so
@@ -54,7 +53,7 @@ public enum PrefixReuse {
         return Window(start: anchor, tokens: Array(tokens[anchor...]))
     }
 
-    // MARK: - S-pinning prompt window (FIM/SPM, build item 6)
+    // MARK: - S-pinning prompt window (build item 6)
 
     /// A bounded FIM prompt window: the pinned front block, a capped prefix tail, and the fixed
     /// trailing sentinel.
@@ -149,8 +148,8 @@ public enum PrefixReuse {
     /// keep; everything past it is trimmed and the divergent/new tail is (re)prefilled. We always keep
     /// **at least one token of tail** to prefill, because the engine discards generated-token KV after
     /// each prediction (so the logits needed to *start* decoding are not in the cache — the last prompt
-    /// token must be re-run). Greedy determinism makes reusing the shared prefix's KV safe:
-    /// identical prefix ⇒ identical KV ⇒ the continuation reproduces, no ghost flicker.
+    /// token must be re-run). Greedy determinism makes reusing the shared prefix's KV safe: identical
+    /// prefix ⇒ identical KV ⇒ the continuation reproduces, no ghost flicker.
     public static func plan(cached: [Int], next: [Int]) -> Plan {
         let lcp = longestCommonPrefix(cached, next)
         // Keep ≥1 token of tail to (re)prefill — the cache has no stored logits for the last token.
@@ -160,7 +159,7 @@ public enum PrefixReuse {
         return .reuse(reuseTokens: reuseTokens, trimFromCache: trimFromCache)
     }
 
-    // MARK: - Reuse execution mode ( hybrid snapshot-reuse)
+    // MARK: - Reuse execution mode
 
     /// How the engine should *execute* a ``Plan``, given the two runtime facts only the engine knows:
     /// whether the live cache is trimmable, and whether a clean prompt-boundary snapshot is available.
@@ -174,19 +173,16 @@ public enum PrefixReuse {
         /// then prefill the delta from `reuseTokens`. The cheaper, in-place path.
         case trim(reuseTokens: Int, trimFromCache: Int)
         /// Non-trimmable (hybrid Mamba) cache, a snapshot that is a strict prefix of the new prompt, flag
-        /// on: restore the clean snapshot and prefill only the delta from `reuseTokens`.
-        /// `reuseTokens` is the snapshot's length, which sits a few tokens before the end of
-        /// the prompt it was taken from.
-        /// `copy()` rewinds the SSM state that `trim` cannot, so this is the *correct* hybrid reuse.
+        /// on: restore the clean snapshot and prefill only the delta from `reuseTokens`. `copy()` rewinds
+        /// the SSM state that `trim` cannot, so this is the *correct* hybrid reuse.
         case snapshot(reuseTokens: Int)
     }
 
     /// Choose how to execute a ``Plan`` on the cache the engine currently holds.
     ///
-    /// The snapshot gate no longer asks for a pure append of the cached prompt
-    /// (`trimFromCache == 0`): typing a letter re-tokenizes the word at the caret, so that never held.
-    /// It asks whether the held snapshot, taken at ``snapshotBoundary(promptTokens:deltaStart:tailMargin:minAdvance:)``,
-    /// is a strict prefix of the new prompt (``snapshotCoverage(snapshotTokens:next:)``).
+    /// It asks whether the held snapshot, taken at
+    /// ``snapshotBoundary(promptTokens:deltaStart:tailMargin:minAdvance:)``, is a strict prefix of the new
+    /// prompt (``snapshotCoverage(snapshotTokens:next:)``).
     ///
     /// `plan` is pure token arithmetic and stays oblivious to the model; this layers on the runtime
     /// trimmability of the live cache (all-attention ⇒ trimmable; the shipping hybrid's Mamba layer ⇒
@@ -195,8 +191,8 @@ public enum PrefixReuse {
     /// unit-tested with no model, like ``commitDecision(branch:prefillLanded:generatedKV:)``.
     ///
     /// **With `snapshotReuseEnabled == false` the non-trimmable branch always rebuilds**, the issue-07
-    /// rebuild-always behaviour; only the trimmable trim-reuse and plan-rebuild paths are reachable. That
-    /// is the off switch kept since snapshot reuse turned on by default.
+    /// rebuild-always behaviour; only the trimmable trim-reuse and plan-rebuild paths are reachable. That is
+    /// the off switch kept since snapshot reuse turned on by default.
     ///
     /// - Parameters:
     ///   - plan: the token-level reuse plan from ``plan(cached:next:)``.
@@ -205,7 +201,6 @@ public enum PrefixReuse {
     ///     rebuild, not a non-trimmable-gated one — defensive; `.reuse` normally implies a cache).
     ///   - snapshotCoverage: how many leading tokens of the new prompt the held snapshot covers, from
     ///     ``snapshotCoverage(snapshotTokens:next:)``; nil when no snapshot covers it.
-    ///   - snapshotReuseEnabled: the rollout flag, on when the key is absent (see
     ///     ``snapshotReuseEnabled(stored:)``).
     public static func reuseMode(
         plan: Plan,
@@ -233,11 +228,10 @@ public enum PrefixReuse {
         }
     }
 
-    // MARK: - Snapshot boundary ( §Amendment 2026-10-29)
+    // MARK: - Snapshot boundary
 
     /// Whether hybrid snapshot reuse runs, from the stored `snapshotReuseEnabled` value (nil when the key
-    /// is absent). On by default; `defaults write … -bool NO`
-    /// turns it off. The engine and the diagnostics report both read it through here, so they agree.
+    /// is absent). The engine and the diagnostics report both read it through here, so they agree.
     public static func snapshotReuseEnabled(stored: Bool?) -> Bool {
         stored ?? true
     }
@@ -256,15 +250,15 @@ public enum PrefixReuse {
     ///
     /// The snapshot sits `tailMargin` tokens before the prompt end. Typing appends letters to the word
     /// at the caret and re-tokenizes only that word, so the tokens before it, and a snapshot of them,
-    /// survive the next keystrokes. A snapshot at the prompt end (`tailMargin == 0`, the earlier
-    /// boundary) never survived one.
+    /// survive the next keystrokes. A snapshot at the prompt end (`tailMargin == 0`) never survived
+    /// one.
     ///
     /// A new snapshot is taken only when it lies at least `minAdvance` tokens past `deltaStart` (where
     /// this predict's prefill begins: 0 on a rebuild, the restored snapshot's length on a reuse).
     /// Taking it splits the prefill into one more forward call, so a reuse that moved only a few tokens
     /// keeps the old snapshot and prefills a slightly longer delta instead.
     ///
-    /// - Returns: an index in `max(1, deltaStart + minAdvance)... promptTokens`, or nil.
+    /// - Returns: an index in `max(1, deltaStart + minAdvance) ... promptTokens`, or nil.
     public static func snapshotBoundary(
         promptTokens: Int, deltaStart: Int, tailMargin: Int, minAdvance: Int
     ) -> Int? {
@@ -273,7 +267,7 @@ public enum PrefixReuse {
         return boundary
     }
 
-    // MARK: - Commit decision ( commit-after-prefill)
+    // MARK: - Commit decision
 
     /// Which cache branch a `predict()` took. The two branches differ **only** in what an abort *before
     /// the prefill lands* leaves behind — which is exactly what the commit decision needs to know.
@@ -286,9 +280,9 @@ public enum PrefixReuse {
         case rebuild
     }
 
-    /// What to do with the KV-cache when a `predict()` exits. The `predict()` call mutates
-    /// MLX state directly (untestable); this models the *decision* it delegates — the regression-prone
-    /// part — so it can be unit-tested with no model.
+    /// What to do with the KV-cache when a `predict()` exits. The `predict()` call mutates MLX state
+    /// directly (untestable); this models the *decision* it delegates — the regression-prone part — so
+    /// it can be unit-tested with no model.
     public enum CacheAction: Equatable, Sendable {
         /// Publish the cache + its token sequence after trimming `trim` generated-token KV entries off the
         /// end, so it represents exactly the prompt. Reached on **every** post-prefill exit — a clean
@@ -301,14 +295,13 @@ public enum PrefixReuse {
         case invalidate
     }
 
-    /// Decide the cache action for a finished `predict()` ( commit-after-prefill).
+    /// Decide the cache action for a finished `predict()`.
     ///
     /// The cache **commit point moves from "after a clean decode" to "after the prefill lands."** Once the
     /// prefill's `eval` lands, the cache deterministically holds exactly the prompt (`offset == prompt
     /// length`), so every later exit — clean *or* decode-cancelled — commits it (a cancelled prediction
-    /// **warms** the cache). This replaces's blanket "any abnormal exit invalidates," which
-    /// wiped a perfectly-valid prompt cache on every decode-phase cancel and so defeated reuse under fast
-    /// typing. The regression guard this function must enforce: **a landed prefill never invalidates.**
+    /// **warms** the cache). The regression guard this function must enforce: **a landed prefill never
+    /// invalidates.**
     ///
     /// - Parameters:
     ///   - branch: which cache branch ran (only matters pre-prefill).
@@ -339,18 +332,15 @@ public enum PrefixReuse {
     /// existed. Only meaningful when ``plan(cached:next:)`` returned `.rebuild`.
     public enum RebuildCause: String, Equatable, Sendable {
         /// No cached tokens at all: the first predict, a post-invalidation predict, or the predict right
-        /// after a context-switch KV drop. This is the **`cachedTokens == 0`** bucket — the
-        /// "empty-cache-after-cancel" counter that must read ~zero once the commit-after-prefill
-        /// is correct (a decode-phase cancel must *warm* the cache, not empty it).
+        /// after a context-switch KV drop.
         case emptyCache = "empty"
         /// A non-empty cache whose shared leading prefix was unusable — a caret jump, a mid-text edit, or
         /// a window re-anchor that shifted the stable front. The **`cachedTokens > 0`** bucket.
         case divergence = "divergence"
     }
 
-    /// Classify a rebuild by the size of the cache it discarded. The cause is purely a function of
-    /// whether the prior cache held any tokens, which is exactly the `== 0` vs `> 0` split the
-    /// instrumentation needs. Call only on a `.rebuild` (the engine already knows it took that branch).
+    /// Classify a rebuild by the size of the cache it discarded. Call only on a `.rebuild` (the engine
+    /// already knows it took that branch).
     public static func rebuildCause(cachedTokens: Int) -> RebuildCause {
         cachedTokens == 0 ? .emptyCache : .divergence
     }
@@ -414,8 +404,8 @@ public enum PrefixReuse {
         }
     }
 
-    /// How far a *cancelled* `predict()` got before it bailed, so a capture can
-    /// tell apart a cheap pre-cache cancel from one that already paid for a prefill. Ordered by cost.
+    /// How far a *cancelled* `predict()` got before it bailed — so a capture can tell apart a cheap
+    /// pre-cache cancel from one that already paid for a prefill. Ordered by cost.
     public enum CancelPhase: String, Equatable, Sendable {
         /// Cancelled in the read-only phase (encode + window + plan), before the mutating switch — the
         /// cache was never touched, so the cancel cost only the tokenizer pass.

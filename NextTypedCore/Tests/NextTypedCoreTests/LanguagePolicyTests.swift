@@ -31,6 +31,27 @@ struct LanguagePolicyTests {
         #expect(LanguagePolicy(disabled: [.allOthers]).verdict(for: reading("fr")) == .off("fr"))
     }
 
+    @Test func allOthersOffLeavesEnglishAndGermanOn() {
+        let policy = LanguagePolicy(disabled: [.allOthers])
+        #expect(policy.verdict(for: reading("en")) == .allowed("en"))
+        #expect(policy.verdict(for: reading("de")) == .allowed("de"))
+        #expect(policy.verdict(for: reading("de-CH")) == .allowed("de"))
+    }
+
+    @Test func englishOffWithAllOthersOnLeavesGermanAndFrenchOn() {
+        let policy = LanguagePolicy(disabled: [.tag("en")])
+        #expect(policy.verdict(for: reading("en")) == .off("en"))
+        #expect(policy.verdict(for: reading("de")) == .allowed("de"))
+        #expect(policy.verdict(for: reading("fr")) == .allowed("fr"))
+    }
+
+    @Test func englishOffAndAllOthersOffStillTurnsOffFrench() {
+        let policy = LanguagePolicy(disabled: [.tag("en"), .allOthers])
+        #expect(policy.verdict(for: reading("en")) == .off("en"))
+        #expect(policy.verdict(for: reading("de")) == .allowed("de"))
+        #expect(policy.verdict(for: reading("fr")) == .off("fr"))
+    }
+
     @Test func aRegionalTagCountsAsItsBaseLanguage() {
         #expect(LanguagePolicy(disabled: [.tag("de")]).verdict(for: reading("de-CH")) == .off("de"))
     }

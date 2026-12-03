@@ -6,15 +6,13 @@
 ///
 /// - **It counts what happened, and nothing else.** There is no "≈ time saved" here and there must not
 ///   be one: that number can only be produced by multiplying accepted characters by an *assumed* typing
-///   speed, which is a marketing figure wearing a measurement's clothes — the exact thing that
-///   trust-first positioning is corroded by. Keystrokes-per-minute is its honest replacement: a rate the app
+///   trust positioning is corroded by. Keystrokes-per-minute is its honest replacement: a rate the app
 ///   actually measures.
 /// - **It stores counts and bundle IDs, never text**. Nothing in this file can hold
 ///   a character the user typed, which is what makes the claim in the Statistics pane checkable rather
 ///   than promised.
 /// - **It is calendar-free.** A day is an *ordinal* — days since the Unix epoch in the user's own local
 ///   calendar — supplied by the App, which is where time zones, DST and locale belong (the same
-///   time-free rule as the session reducer and `StyleProfile`'s capture ordinal).
 public struct UsageStatistics: Codable, Equatable, Sendable {
     /// Rolling retention: per-day counters otherwise grow without bound,
     /// and a bounded window is itself a privacy property worth naming in the UI rather than an
@@ -41,6 +39,13 @@ public struct UsageStatistics: Codable, Equatable, Sendable {
         usage.acceptedWords += batch.acceptedWords
         usage.keystrokes += batch.keystrokes
         usage.activeSeconds += batch.activeSeconds
+        usage.insertedCharacters += batch.insertedCharacters
+        usage.measuredCharacters += batch.measuredCharacters
+        usage.keptCharacters += batch.keptCharacters
+        usage.shownMidWord += batch.shownMidWord
+        usage.shownBoundary += batch.shownBoundary
+        usage.acceptedMidWord += batch.acceptedMidWord
+        usage.acceptedBoundary += batch.acceptedBoundary
         if batch.acceptedWords > 0, let bundleID = batch.bundleID {
             usage.acceptedWordsByApp[bundleID, default: 0] += batch.acceptedWords
         }
@@ -90,6 +95,13 @@ public struct UsageStatistics: Codable, Equatable, Sendable {
             total.acceptedWords += usage.acceptedWords
             total.keystrokes += usage.keystrokes
             total.activeSeconds += usage.activeSeconds
+            total.insertedCharacters += usage.insertedCharacters
+            total.measuredCharacters += usage.measuredCharacters
+            total.keptCharacters += usage.keptCharacters
+            total.shownMidWord += usage.shownMidWord
+            total.shownBoundary += usage.shownBoundary
+            total.acceptedMidWord += usage.acceptedMidWord
+            total.acceptedBoundary += usage.acceptedBoundary
             for (bundleID, words) in usage.acceptedWordsByApp {
                 total.acceptedWordsByApp[bundleID, default: 0] += words
             }
@@ -121,19 +133,78 @@ public struct DayUsage: Codable, Equatable, Sendable {
     /// ``TypingRate/idleGapSeconds`` are not time spent writing).
     public var activeSeconds: Double
     public var acceptedWordsByApp: [String: Int]
+    /// Characters inserted by accepts.
+    public var insertedCharacters: Int
+    /// Inserted characters of accepts whose retention check could be read (unknown ones are left out).
+    public var measuredCharacters: Int
+    /// Of the measured characters, how many still stood at the check.
+    public var keptCharacters: Int
+    /// Ghosts shown with the caret inside a word, and at a word boundary.
+    public var shownMidWord: Int
+    public var shownBoundary: Int
+    /// Ghosts accepted (a word counted) from each of those two positions.
+    public var acceptedMidWord: Int
+    public var acceptedBoundary: Int
 
     public init(acceptedWords: Int = 0,
                 keystrokes: Int = 0,
                 activeSeconds: Double = 0,
-                acceptedWordsByApp: [String: Int] = [:]) {
+                acceptedWordsByApp: [String: Int] = [:],
+                insertedCharacters: Int = 0,
+                measuredCharacters: Int = 0,
+                keptCharacters: Int = 0,
+                shownMidWord: Int = 0,
+                shownBoundary: Int = 0,
+                acceptedMidWord: Int = 0,
+                acceptedBoundary: Int = 0) {
         self.acceptedWords = acceptedWords
         self.keystrokes = keystrokes
         self.activeSeconds = activeSeconds
         self.acceptedWordsByApp = acceptedWordsByApp
+        self.insertedCharacters = insertedCharacters
+        self.measuredCharacters = measuredCharacters
+        self.keptCharacters = keptCharacters
+        self.shownMidWord = shownMidWord
+        self.shownBoundary = shownBoundary
+        self.acceptedMidWord = acceptedMidWord
+        self.acceptedBoundary = acceptedBoundary
+    }
+
+    /// An older statistics file has none of the newer counters; each decodes as 0.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        acceptedWords = try c.decodeIfPresent(Int.self, forKey: .acceptedWords) ?? 0
+        keystrokes = try c.decodeIfPresent(Int.self, forKey: .keystrokes) ?? 0
+        activeSeconds = try c.decodeIfPresent(Double.self, forKey: .activeSeconds) ?? 0
+        acceptedWordsByApp = try c.decodeIfPresent([String: Int].self, forKey: .acceptedWordsByApp) ?? [:]
+        insertedCharacters = try c.decodeIfPresent(Int.self, forKey: .insertedCharacters) ?? 0
+        measuredCharacters = try c.decodeIfPresent(Int.self, forKey: .measuredCharacters) ?? 0
+        keptCharacters = try c.decodeIfPresent(Int.self, forKey: .keptCharacters) ?? 0
+        shownMidWord = try c.decodeIfPresent(Int.self, forKey: .shownMidWord) ?? 0
+        shownBoundary = try c.decodeIfPresent(Int.self, forKey: .shownBoundary) ?? 0
+        acceptedMidWord = try c.decodeIfPresent(Int.self, forKey: .acceptedMidWord) ?? 0
+        acceptedBoundary = try c.decodeIfPresent(Int.self, forKey: .acceptedBoundary) ?? 0
     }
 
     public var isEmpty: Bool {
         acceptedWords == 0 && keystrokes == 0 && activeSeconds == 0
+            && insertedCharacters == 0 && measuredCharacters == 0 && keptCharacters == 0
+            && shownMidWord == 0 && shownBoundary == 0 && acceptedMidWord == 0 && acceptedBoundary == 0
+    }
+
+    /// Share of measured inserted characters that still stood at the check, in percent, or `nil` while
+    /// nothing has been measured.
+    public var keptSharePercent: Int? {
+        guard measuredCharacters > 0 else { return nil }
+        return Int((Double(keptCharacters) / Double(measuredCharacters) * 100).rounded())
+    }
+
+    /// Share of the characters the user's keystrokes and accepts produced that came from accepts, in
+    /// percent, or `nil` while there is neither.
+    public var suggestedSharePercent: Int? {
+        let all = keystrokes + insertedCharacters
+        guard all > 0 else { return nil }
+        return Int((Double(insertedCharacters) / Double(all) * 100).rounded())
     }
 
     /// Measured typing speed, or `nil` while the sample is too thin to state one
@@ -152,19 +223,67 @@ public struct UsageBatch: Equatable, Sendable {
     public var activeSeconds: Double
     /// The surface these counts belong to, known once the predict path proved the surface eligible.
     public var bundleID: String?
+    public var insertedCharacters: Int
+    public var measuredCharacters: Int
+    public var keptCharacters: Int
+    public var shownMidWord: Int
+    public var shownBoundary: Int
+    public var acceptedMidWord: Int
+    public var acceptedBoundary: Int
 
     public init(acceptedWords: Int = 0,
                 keystrokes: Int = 0,
                 activeSeconds: Double = 0,
-                bundleID: String? = nil) {
+                bundleID: String? = nil,
+                insertedCharacters: Int = 0,
+                measuredCharacters: Int = 0,
+                keptCharacters: Int = 0,
+                shownMidWord: Int = 0,
+                shownBoundary: Int = 0,
+                acceptedMidWord: Int = 0,
+                acceptedBoundary: Int = 0) {
         self.acceptedWords = acceptedWords
         self.keystrokes = keystrokes
         self.activeSeconds = activeSeconds
         self.bundleID = bundleID
+        self.insertedCharacters = insertedCharacters
+        self.measuredCharacters = measuredCharacters
+        self.keptCharacters = keptCharacters
+        self.shownMidWord = shownMidWord
+        self.shownBoundary = shownBoundary
+        self.acceptedMidWord = acceptedMidWord
+        self.acceptedBoundary = acceptedBoundary
     }
 
     public var isEmpty: Bool {
         acceptedWords == 0 && keystrokes == 0 && activeSeconds == 0
+            && insertedCharacters == 0 && measuredCharacters == 0 && keptCharacters == 0
+            && shownMidWord == 0 && shownBoundary == 0 && acceptedMidWord == 0 && acceptedBoundary == 0
+    }
+
+    /// Count one ghost appearing at `position`.
+    public mutating func noteShown(_ position: CaretWordPosition) {
+        switch position {
+        case .midWord: shownMidWord += 1
+        case .boundary: shownBoundary += 1
+        }
+    }
+
+    /// Count one accept from `position`, with the characters it inserted.
+    public mutating func noteAccept(characters: Int, from position: CaretWordPosition?) {
+        insertedCharacters += characters
+        switch position {
+        case .midWord?: acceptedMidWord += 1
+        case .boundary?: acceptedBoundary += 1
+        case nil: break
+        }
+    }
+
+    /// Fold in the outcome of one retention check. An unknown outcome adds nothing.
+    public mutating func noteRetention(_ outcome: RetentionOutcome, of entry: PendingRetention) {
+        guard case .kept(let kept) = outcome else { return }
+        measuredCharacters += entry.insertedCharacters
+        keptCharacters += kept
     }
 
     /// Reset the counters, keeping nothing — used both after a flush and on the discard path (a surface
@@ -226,8 +345,8 @@ public struct UsageDay: Hashable, Comparable, Codable, Sendable {
     }
 }
 
-/// The label next to the menu-bar icon: today's accepted words, as the plain number below
-/// 10,000 and a compact form from there ("12k"). Pure, so the rule has literal tests.
+/// The label next to the menu-bar icon: today's accepted words, as the plain number below 10,000 and
+/// a compact form from there ("12k"). Pure, so the rule has literal tests.
 public enum MenuBarWordCount {
     public static func label(words: Int) -> String {
         let words = max(0, words)
@@ -237,11 +356,11 @@ public enum MenuBarWordCount {
     }
 }
 
-/// Today's accepted words as the menu bar shows them, kept beside the usage store without a
-/// second source of truth: `committed` mirrors what the store holds for today, `pending` is the open
-/// batch. The figure counts `pending` only once the surface has proved eligible, which is the rule the
-/// store applies, so the menu bar never shows a word the store would discard. A commit moves `pending`
-/// into `committed`, so one accept is never in both.
+/// Today's accepted words as the menu bar shows them, kept beside the usage store without a second
+/// source of truth: `committed` mirrors what the store holds for today, `pending` is the open batch.
+/// The figure counts `pending` only once the surface has proved eligible, which is the rule the store
+/// applies, so the menu bar never shows a word the store would discard. A commit moves `pending` into
+/// `committed`, so one accept is never in both.
 public struct TodayAcceptedWords: Equatable, Sendable {
     public private(set) var committed: Int
     public private(set) var pending = 0

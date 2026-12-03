@@ -1,5 +1,5 @@
-/// The onboarding pages in the order a fresh launch shows them. The Tab demo comes
-/// first, so the user sees what the app does before macOS asks for a permission or the model downloads.
+/// The onboarding pages in the order a fresh launch shows them. The Tab demo comes first, so the user
+/// sees what the app does before macOS asks for a permission or the model downloads.
 public enum OnboardingPage: Int, CaseIterable, Sendable {
     /// A canned completion drawn in our own window: no model, no permission.
     case tryTab
@@ -80,6 +80,7 @@ public struct TabDemo: Equatable, Sendable {
         switch action {
         case .acceptWord?: acceptedCount = min(acceptedCount + 1, Self.words.count)
         case .acceptAll?: acceptedCount = Self.words.count
+        case .acceptClause?: acceptedCount = Self.words.count
         case .dismiss?, nil: break
         }
     }

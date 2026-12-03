@@ -1,14 +1,12 @@
 import Foundation
 
-/// **Window attribution + tiering**: turn a flat list of recognised text
-/// blocks into "which window did this text come from, and what is that window to us?".
+/// **Window attribution + tiering**: turn a flat list of recognised text blocks into "which window did
+/// this text come from, and what is that window to us?".
 ///
 /// Attribution rule: a block belongs to the **first window in front-to-back z-order whose frame contains
 /// the block's centroid**. Occluded windows therefore can't claim text drawn over them, which is what
 /// makes "content one works with beats chrome" achievable geometrically rather than heuristically.
 ///
-/// Known, deliberately-carried limit: a sidebar or toolbar drawn *inside* one
-/// content window is **not** separable this way — the window list has no sub-window structure.
 /// Mitigated only by ranking / confidence / head-caps; separating it needs an AX pass, which is exactly
 /// what is unavailable on the AX-blind surfaces OCR exists to serve.
 public enum OCRWindowAttribution {

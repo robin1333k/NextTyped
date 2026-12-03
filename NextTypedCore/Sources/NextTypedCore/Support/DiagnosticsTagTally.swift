@@ -1,23 +1,21 @@
 import Foundation
 
-/// The log tags the diagnostics report may count. The set is closed:
-/// a line whose tag is not here counts as ``DiagnosticsTagTally/Event/other``.
+/// The log tags the diagnostics report may count. The set is closed: a line whose tag is not here
+/// counts as ``DiagnosticsTagTally/Event/other``.
 public enum DiagnosticsTag: String, CaseIterable, Sendable {
     case gate, residency, install, menubar, deeplink, onboarding, update, clip
 
-    /// The first tokens this tag may carry, taken from the subsystem table.
-    /// This is the only place the list lives. A token outside it counts
-    /// as `other`, so a typed word or a bundle ID that lands in the first-token slot never reaches
-    /// the report.
+    /// This is the only place the list lives. A token outside it counts as `other`, so a typed word
+    /// or a bundle ID that lands in the first-token slot never reaches the report.
     public var vocabulary: Set<String> {
         switch self {
         case .gate:
             return ["rtl-text", "app-off", "emoji-no-match", "spell-language-open", "spell-ignore-armed",
-                    "spell-ignored", "spelling-fix", "spelling-variant", "copy-guard", "word-completion",
+                    "spell-ignored", "spell-veto", "spelling-fix", "spelling-variant", "copy-guard", "word-completion",
                     "word-length", "unsupported-number", "running-thought", "no-context", "boundary-lead",
                     "field-size", "selection", "force-activate", "temporary-quiet", "prewarm-skip",
                     "esc-field-pause", "first-paint", "site-off", "take-back", "model-disk-too-small",
-                    "language-off", "language-open"]
+                    "language-off", "language-open", "mid-word-off"]
         case .residency:
             return ["unload-rule", "predictionActivity", "focusChanged", "contextSwitch",
                     "frontmostAppChanged", "memoryPressure", "displaySleep", "screenLocked",

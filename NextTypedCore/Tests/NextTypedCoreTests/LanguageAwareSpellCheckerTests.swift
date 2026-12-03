@@ -1,10 +1,9 @@
 import Testing
 @testable import NextTypedCore
 
-/// the spell correction passes the language detected from the paragraph and shows
-/// nothing when it is unsure. The dictionary and the recognizer are faked (system boundaries) with
-/// the answers measured on the real `NSSpellChecker`: `Strase` is `Stars` in English, `Straße` in
-/// German; `colour` is misspelled in `en` (US) and fine in `en_GB`.
+/// The dictionary and the recognizer are faked (system boundaries) with the answers measured on
+/// the real `NSSpellChecker`: `Strase` is `Stars` in English, `Straße` in German; `colour` is
+/// misspelled in `en` (US) and fine in `en_GB`.
 struct LanguageAwareSpellCheckerTests {
     private struct Dictionary: WordSpelling {
         let entries: [String: [String: String]]   // language -> typo -> fix
@@ -46,6 +45,53 @@ struct LanguageAwareSpellCheckerTests {
     private final class LogBox: @unchecked Sendable {
         private(set) var lines: [String] = []
         func append(_ line: String) { lines.append(line) }
+    }
+
+    /// Reads a short German line as English with a German runner-up, the way the system recognizer does.
+    private final class Misreader: LanguageIdentifying, @unchecked Sendable {
+        func reading(of text: String) -> LanguageReading? {
+            LanguageReading(tag: "en", probability: 0.85, runnerUpProbability: 0.12, letterCount: 20,
+                            hypotheses: [LanguageHypothesis(tag: "en", probability: 0.85),
+                                         LanguageHypothesis(tag: "de", probability: 0.12)])
+        }
+    }
+
+    @Test func writingLanguageGermanFixesAShortGermanLineTheRecognizerTakesForEnglish() async {
+        let log = LogBox()
+        let checker = LanguageAwareSpellChecker(
+            words: Self.dictionary, identifier: Misreader(),
+            writingLanguages: { WritingLanguages(tags: ["de"]) }, log: { log.append($0) })
+        let c = await checker.correction(for: TypingContext(textBeforeCaret: "Ich komme jetz"))
+        #expect(c?.replacement == "jetzt")
+        #expect(log.lines.contains("[gate]: language-constrained from=en to=de"))
+    }
+
+    @Test func emptyWritingLanguagesKeepsTheEnglishReading() async {
+        let log = LogBox()
+        let checker = LanguageAwareSpellChecker(words: Self.dictionary, identifier: Misreader(), log: { log.append($0) })
+        let c = await checker.correction(for: TypingContext(textBeforeCaret: "Ich komme jetz"))
+        #expect(c?.replacement == "jets")
+        #expect(!log.lines.contains { $0.contains("language-constrained") })
+    }
+
+    @Test func pinnedAppFixesAsGermanWhateverTheRecognizerSays() async {
+        let log = LogBox()
+        let checker = LanguageAwareSpellChecker(
+            words: Self.dictionary, identifier: Misreader(),
+            appLanguagePins: { AppLanguagePins(decoding: ["com.slack": "de"]) }, log: { log.append($0) })
+        let c = await checker.correction(for: TypingContext(textBeforeCaret: "Ich komme jetz", bundleID: "com.slack"))
+        #expect(c?.replacement == "jetzt")
+        #expect(log.lines.contains("[gate]: language-pinned app=com.slack lang=de"))
+    }
+
+    @Test func unpinnedAppKeepsTheDetectedLanguage() async {
+        let log = LogBox()
+        let checker = LanguageAwareSpellChecker(
+            words: Self.dictionary, identifier: Misreader(),
+            appLanguagePins: { AppLanguagePins(decoding: ["com.slack": "de"]) }, log: { log.append($0) })
+        let c = await checker.correction(for: TypingContext(textBeforeCaret: "Ich komme jetz", bundleID: "com.other"))
+        #expect(c?.replacement == "jets")
+        #expect(!log.lines.contains { $0.contains("language-pinned") })
     }
 
     private func correct(_ before: String, words: any WordSpelling = LanguageAwareSpellCheckerTests.dictionary,

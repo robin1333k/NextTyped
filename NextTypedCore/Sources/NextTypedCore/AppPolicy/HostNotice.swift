@@ -1,11 +1,12 @@
-/// A notice the menu bar shows because another app interferes with our event tap (host-compat).
-/// Only one shows at a time: `HostNoticeBoard` picks by `priority`.
+/// A notice the menu bar shows because another app interferes with our event tap
+/// (host-compat). Only one shows at a time: `HostNoticeBoard` picks by `priority`.
 public enum HostNotice: Equatable, Sendable {
     /// Another app holds macOS Secure Input; `SecureInputMonitor` produces it.
     case secureInputBlocked(holderName: String?)
     /// Another process leaves many disabled event taps open.
     case eventTapLeak(ownerName: String?)
-    case setupHint
+    /// A verified host that needs a setting turned on (``HostHintPolicy``).
+    case setupHint(HostHint)
 
     public enum Kind: Int, Sendable, CaseIterable {
         case secureInputBlocked, eventTapLeak, setupHint
@@ -19,8 +20,8 @@ public enum HostNotice: Equatable, Sendable {
         }
     }
 
-    /// Whether the notice means the loop cannot work, so a hidden menu bar icon comes back.
-    /// A `setupHint` lives in the open menu only.
+    /// Whether the notice means the loop cannot work, so a hidden menu bar icon comes back. A
+    /// `setupHint` lives in the open menu only.
     public var isBlocking: Bool {
         switch self {
         case .secureInputBlocked, .eventTapLeak: true
@@ -39,8 +40,8 @@ public enum HostNotice: Equatable, Sendable {
             "\(name) has left many keyboard monitors open, which can slow down your Mac. Quitting \(name) fixes it."
         case .eventTapLeak(nil):
             "Another app has left many keyboard monitors open, which can slow down your Mac. Quitting it fixes it."
-        case .setupHint:
-            "NextTyped needs a setup step. Open Settings."
+        case .setupHint(let hint):
+            "\(hint.title) needs a setting: \(hint.setting)."
         }
     }
 }

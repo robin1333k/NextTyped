@@ -4,9 +4,9 @@ import NextTypedCore
 import CoreGraphics
 import IOKit.hid
 
-/// Permission checks the loop depends on. v1 needs
-/// Accessibility + Input Monitoring; **Screen Recording** is the second, opt-in TCC permission that
-/// screen-context OCR requires — never requested unless the user enables OCR.
+/// Permission checks the loop depends on. v1 needs Accessibility + Input Monitoring; **Screen
+/// Recording** is the second, opt-in TCC permission that screen-context OCR requires — never
+/// requested unless the user enables OCR.
 enum Permissions {
     static var hasAccessibility: Bool {
         AXIsProcessTrusted()

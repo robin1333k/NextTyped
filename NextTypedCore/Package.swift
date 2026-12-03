@@ -1,8 +1,8 @@
 // swift-tools-version: 6.0
 import PackageDescription
 
-// NextTypedCore: the pure, AppKit/AX-free logic of NextTyped.
-// Fast to build and test in isolation.
+// NextTypedCore: the pure, AppKit/AX-free logic of NextTyped. Fast to build and
+// test in isolation.
 let package = Package(
     name: "NextTypedCore",
     platforms: [.macOS(.v14)],

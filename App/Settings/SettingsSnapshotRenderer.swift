@@ -10,6 +10,7 @@ enum SettingsSnapshotFixture: String, CaseIterable {
     case modelFailed = "model-failed"
     case modelDownloading = "model-downloading"
     case modelReady = "model-ready"
+    case modelDownloaded = "model-downloaded"
     case accessibilityMissing = "accessibility-missing"
     case statisticsFilled = "statistics-filled"
     case statisticsManyApps = "statistics-many-apps"
@@ -27,6 +28,7 @@ enum SettingsSnapshotFixture: String, CaseIterable {
         case .live: SettingsSection.allCases
         case .modelFailed, .modelDownloading: [.setup, .general]
         case .modelReady: [.setup, .general]
+        case .modelDownloaded: [.general]
         case .accessibilityMissing, .ocrOn: [.setup]
         case .statisticsFilled, .statisticsManyApps: [.statistics]
         case .ocrWaiting, .profileUnreadable: [.privacy]
@@ -55,14 +57,28 @@ enum SettingsSnapshotFixture: String, CaseIterable {
         case .modelReady:
             coordinator.modelLoadState = .ready
             coordinator.modelFolder = MLXPredictionEngine.localModelDirectory
+        case .modelDownloaded:
+            // A sparse 3.2 GB file in a throwaway Hub cache: the size line and the delete row draw
+            // without using disk.
+            let root = NSTemporaryDirectory() + "nexttyped-snapshot-hub"
+            let snapshot = root + "/models--org--model/snapshots/abc"
+            let weights = snapshot + "/weights.safetensors"
+            try? FileManager.default.createDirectory(atPath: snapshot, withIntermediateDirectories: true)
+            if FileManager.default.createFile(atPath: weights, contents: nil),
+               let handle = FileHandle(forWritingAtPath: weights) {
+                try? handle.truncate(atOffset: 3_438_534_656)
+                try? handle.close()
+            }
+            UserDefaults.standard.register(defaults: ["debugModelCacheRoot": root])
+            coordinator.modelLoadState = .ready
+            coordinator.modelFolder = URL(fileURLWithPath: snapshot, isDirectory: true)
         case .modelFailed: coordinator.modelLoadState = .failed
         case .modelDownloading: coordinator.modelLoadState = .downloading(0.42)
         case .accessibilityMissing: PermissionsModel.debugForceAccessibilityMissing = true
         case .statisticsFilled: coordinator.debugUsageStatistics = Self.filledStatistics
         case .statisticsManyApps: coordinator.debugUsageStatistics = Self.manyAppsStatistics
-        // The switch stays off here on purpose: it reads `isScreenOCREnabled` (stored intent AND the OS grant),
-        // and this state is "intent set, grant missing", so the real app also shows it off. The rule:
-        // the switch shows the effective state, and the waiting notice beside it explains the missing grant.
+        // The switch stays off here on purpose: it reads `isScreenOCREnabled` (stored intent AND the OS
+        // grant), and this state is "intent set, grant missing", so the real app also shows it off.
         case .ocrWaiting: coordinator.debugScreenOCRNeedsPermission = true
         // OCR switched on, Screen Recording not granted: the Optional section with its attention row.
         case .ocrOn:
@@ -121,7 +137,7 @@ extension SettingsSnapshotFixture {
 /// never ordered on screen (`--render-settings <out-dir>`, `scripts/settings-snapshots.sh`).
 ///
 /// Known limit: an offscreen window is not key, so AppKit-backed controls draw in the inactive state.
-/// `.environment(\.controlActiveState,.key)` is applied to the root; where a control ignores it, the
+/// `.environment(\.controlActiveState, .key)` is applied to the root; where a control ignores it, the
 /// inactive look is a renderer artefact, not a design bug.
 @MainActor
 struct SettingsSnapshotRenderer {
@@ -147,6 +163,7 @@ struct SettingsSnapshotRenderer {
     }
 
     func run() async {
+        var appRowFailures = 0
         do {
             try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
         } catch {
@@ -174,6 +191,45 @@ struct SettingsSnapshotRenderer {
                          appearance: appearance.name, size: size.size,
                          to: outputDirectory.appendingPathComponent("kit-gallery-\(appearance.label)-\(size.label).png"))
         }
+        // Extra page: the learned-profile list with a seeded profile (`learned-profile-<light|dark>-full.png`).
+        var seeded = StyleProfile()
+        seeded.ingest(ownText: "Qwenzibar bleibt heute offen. Zorbulax ist morgen fertig.", language: "de")
+        seeded.keepAsWritten("becuase")
+        coordinator.debugLearnedProfile = seeded
+        for appearance in Self.appearances {
+            await render(LearnedProfileView(onClose: {}).environmentObject(coordinator)
+                            .background(Color(nsColor: .windowBackgroundColor)),
+                         appearance: appearance.name, size: NSSize(width: 520, height: 520),
+                         to: outputDirectory.appendingPathComponent("learned-profile-\(appearance.label)-full.png"))
+        }
+        coordinator.debugLearnedProfile = nil
+        // Extra pages: the Privacy "My details" section, which sits below the pane's full-height crop
+        // (`privacy-my-details-<filled|unreadable>-<light|dark>-full.png`).
+        let filled = MyDetails(name: "Mara Lindqvist", email: "mara.lindqvist@example.org",
+                               phone: "+49 170 5550123", postalAddress: "Hafenstrasse 12, 20459 Hamburg",
+                               signOff: "Mara")
+        for (label, details, unreadable) in [("filled", filled, false), ("unreadable", MyDetails(), true)] {
+            coordinator.debugSetMyDetails(details, unreadable: unreadable)
+            for appearance in Self.appearances {
+                await render(Form { MyDetailsSection() }.formStyle(.grouped).environmentObject(coordinator)
+                                .background(Color(nsColor: .windowBackgroundColor)),
+                             appearance: appearance.name, size: NSSize(width: 780, height: 560),
+                             to: outputDirectory.appendingPathComponent(
+                                "privacy-my-details-\(label)-\(appearance.label)-full.png"))
+            }
+        }
+        coordinator.debugSetMyDetails(MyDetails(), unreadable: false)
+        // Extra page: app rows at the pane's width (`apps-rows-<light|dark>-full.png`), measured. A row whose
+        // name is narrower than min(120 pt, its text), whose name wraps, or whose plain row is 70 pt or taller is reported
+        // as `[render-settings]: FAIL apps-row` and fails the run.
+        for appearance in Self.appearances {
+            let failures = await renderAppRows(appearance: appearance.name,
+                                               to: outputDirectory.appendingPathComponent("apps-rows-\(appearance.label)-full.png"))
+            for failure in failures {
+                FileHandle.standardError.write(Data("[render-settings]: FAIL apps-row \(failure)\n".utf8))
+            }
+            if !failures.isEmpty { appRowFailures += failures.count }
+        }
         // Extra page: the licences sheet (`about-licences-<light|dark>-full.png`), as the About pane opens it.
         for appearance in Self.appearances {
             await render(LicencesSheet(isPresented: .constant(true)).background(Color(nsColor: .windowBackgroundColor)),
@@ -192,6 +248,63 @@ struct SettingsSnapshotRenderer {
                              to: outputDirectory.appendingPathComponent("guide-\(guide.rawValue)-\(appearance.label)-full.png"))
             }
         }
+        if appRowFailures > 0 { exit(1) }
+    }
+
+    /// Width of the Apps pane's content in the 780 pt window: the window minus the 200 pt sidebar.
+    private static let appsPaneWidth: CGFloat = 580
+
+    private struct RowFixture {
+        let label: String
+        let name: String
+        var learning = false
+        var ghostStyle = PresentationPreference.automatic
+        var limit: CoverageLimit?
+        var quiet: String?
+        /// A plain row has no limit text, no quiet caption and no bubble note.
+        var isPlain: Bool { limit == nil && quiet == nil && ghostStyle == .automatic }
+    }
+
+    private struct RowMeasure { var name = CGSize.zero; var row = CGSize.zero }
+    private final class MeasureBox { var values: [String: RowMeasure] = [:] }
+    /// Renders the fixtures as the pane draws them and returns one message per broken rule.
+    private func renderAppRows(appearance: NSAppearance.Name, to url: URL) async -> [String] {
+        let fixtures: [RowFixture] = [
+            RowFixture(label: "plain", name: "Notes", learning: true),
+            RowFixture(label: "limit", name: "Mail",
+                       limit: CoverageLimit(mode: .noText, reason: "Mail's compose body does not show its text.")),
+            RowFixture(label: "bubble", name: "TextEdit", ghostStyle: .alwaysBubble),
+            RowFixture(label: "long-name", name: "A Very Long Application Name Of Forty Chars"),
+        ]
+        let box = MeasureBox()
+        let content = Form {
+            Section {
+                ForEach(fixtures, id: \.label) { fixture in
+                    AppRow(entry: AppEntry(listing: AppListing.Entry(bundleID: "fixture.\(fixture.label)", name: fixture.name, blocklisted: false), icon: nil),
+                           choice: .constant(.default), learning: .constant(fixture.learning),
+                           length: .constant(nil), languagePin: .constant(nil), ghostStyle: .constant(fixture.ghostStyle),
+                           languageTags: ["en", "de"], showsLearning: true, quietCaption: fixture.quiet,
+                           mode: .everywhere, limit: fixture.limit,
+                           onNameSize: { box.values[fixture.label, default: RowMeasure()].name = $0 })
+                        .onGeometryChange(for: CGSize.self, of: \.size) { box.values[fixture.label, default: RowMeasure()].row = $0 }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .background(Color(nsColor: .windowBackgroundColor))
+        await render(content, appearance: appearance, size: NSSize(width: Self.appsPaneWidth, height: 600), to: url)
+        var failures: [String] = []
+        for fixture in fixtures {
+            let measure = box.values[fixture.label] ?? RowMeasure()
+            FileHandle.standardError.write(Data("[render-settings]: apps-row \(fixture.label) name=\(Int(measure.name.width))x\(Int(measure.name.height)) row-height=\(Int(measure.row.height))\n".utf8))
+            // A short name is as wide as its text; a longer one must keep at least 120 pt.
+            let natural = (fixture.name as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width
+            let required = min(120, natural.rounded(.down))
+            if measure.name.width < required { failures.append("\(fixture.label) name \(Int(measure.name.width)) pt wide, under \(Int(required))") }
+            if measure.name.height > 24 { failures.append("\(fixture.label) name wraps, \(Int(measure.name.height)) pt tall") }
+            if fixture.isPlain && measure.row.height >= 70 { failures.append("\(fixture.label) row \(Int(measure.row.height)) pt tall, 70 or more") }
+        }
+        return failures
     }
 
     private func render(_ pane: SettingsSection, appearance: NSAppearance.Name, size: NSSize, to url: URL) async {

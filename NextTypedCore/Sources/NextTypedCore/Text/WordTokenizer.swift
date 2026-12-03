@@ -1,6 +1,6 @@
-/// Splits text for word-by-word acceptance of a suggestion (`Tab` =
-/// accept one word). Language-agnostic — whitespace is the only word boundary, so
-/// English and German behave identically (no hardcoded assumptions).
+/// Splits text for word-by-word acceptance of a suggestion. Language-agnostic —
+/// whitespace is the only word boundary, so English and German behave identically
+/// (no hardcoded assumptions).
 public enum WordTokenizer {
     /// Peels the next "word" off the front of a suggestion, KEEPING the leading
     /// whitespace run so that repeatedly accepting words rebuilds the text exactly.
@@ -11,10 +11,10 @@ public enum WordTokenizer {
     ///   " world, how" -> (accepted: " world,", remainder: " how")  // punctuation glued on
     ///
     /// With `holdingBackTrailingPunctuation` the peel stops before a trailing run of sentence
-    /// punctuation (`., ; : ! ? …`), so `" kalt, und"` -> (accepted: " kalt", remainder: ", und")
-    /// (the trailing punctuation picker). A word that is nothing but punctuation is
-    /// accepted whole, which is how the held-back run gets inserted by the next press. Closing
-    /// quotes and brackets are not in the set, so `kalt.")` is peeled whole.
+    /// punctuation (`. , ; : ! ? …`), so `" kalt, und"` -> (accepted: " kalt", remainder: ", und")
+    /// (the trailing punctuation picker). A word that is nothing but punctuation is accepted
+    /// whole, which is how the held-back run gets inserted by the next press. Closing quotes and
+    /// brackets are not in the set, so `kalt.")` is peeled whole.
     public static func peelNextWord(from suggestion: String,
                                     holdingBackTrailingPunctuation: Bool = false)
         -> (accepted: String, remainder: String) {

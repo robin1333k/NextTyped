@@ -5,11 +5,10 @@ import MLXLLM
 import MLXLMCommon
 import NextTypedCore
 
-/// the split prefill (`prefillLastLogits`) must pick the same next token as the single
-/// full-prompt call it replaces, and leave the cache at the same position. Runs a tiny randomly initialised
-/// Qwen3.5 text model, the shipping architecture (hybrid: gated-delta layers with `MambaCache`, one
-/// full-attention layer with `KVCacheSimple`), so it needs no weights. Like `SnapshotReuseDetachTests` it
-/// touches MLX/Metal at runtime and therefore lives in the `NextTypedTests` target, which compiles `App/Prediction/PrefillLastLogits.swift` in.
+/// Runs a tiny randomly initialised Qwen3.5 text model, the shipping architecture (hybrid: gated-delta layers
+/// with `MambaCache`, one full-attention layer with `KVCacheSimple`), so it needs no weights. Like
+/// `SnapshotReuseDetachTests` it touches MLX/Metal at runtime and therefore lives in the `NextTypedTests`
+/// target, which compiles `App/Prediction/PrefillLastLogits.swift` in.
 @Suite struct SplitPrefillTests {
 
     /// Four layers with `full_attention_interval` 4: three gated-delta layers, then one attention layer.
@@ -64,7 +63,6 @@ import NextTypedCore
         #expect(splitCache[3].offset == 1)
     }
 
-    // MARK: The snapshot inside the prefill
 
     @Test func aSnapshotTakenInsideThePrefillHoldsTheHeadAndRestoresToTheSameNextToken() throws {
         let model = try tinyHybridModel()

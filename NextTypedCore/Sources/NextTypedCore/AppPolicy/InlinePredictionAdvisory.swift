@@ -1,16 +1,12 @@
 import Foundation
 
 /// What one read of the **undocumented** `NSGlobalDomain` key `NSAutomaticInlinePredictionEnabled`
-///  actually told us.
+/// actually told us.
 ///
 /// Three states, not two, because the key is undocumented: it may be absent (the macOS default, which
 /// *means* enabled), present and Boolean, or present as something we cannot interpret — and one day it
 /// may simply be renamed out from under us. Collapsing "absent" into a Bool at the read site is what
 /// forces every consumer to inherit one default, and the two consumers here need **different** ones.
-///
-/// The raw values double as greppable log tokens (the `PrefixReuse.rebuildCause` convention): the
-/// acceptance criterion is that the row tracks the OS setting **while our window
-/// is never activated**, so the only evidence available is what the log says was read.
 public enum OSInlinePredictionReading: String, Equatable, Sendable, CaseIterable {
     /// The key is present and `true` — macOS's own inline prediction is on, and collides with our ghost.
     case on
@@ -23,7 +19,7 @@ public enum OSInlinePredictionReading: String, Equatable, Sendable, CaseIterable
 
     /// Classify a raw read. The App does the `as? Bool` bridge at the `CFPreferences` boundary and
     /// hands the result in, so a non-Bool value arrives here as `nil` — indistinguishable from absent,
-    /// deliberately: both mean *we do not know*, and neither may drive behaviour (soft use only).
+    /// deliberately: both mean *we do not know*, and neither may drive behaviour.
     public static func reading(of rawValue: Bool?) -> OSInlinePredictionReading {
         guard let rawValue else { return .unknown }
         return rawValue ? .on : .off
@@ -63,9 +59,9 @@ public enum InlinePredictionStatus {
     /// Whether the one-time first-run nudge should be shown for that reading (given it has not been
     /// shown before — that guard is the App's).
     ///
-    /// Unchanged: **absent ⇒ enabled ⇒ present**. It lives here next to `advisory` so the
-    /// two readings of the one key are decided in one place and cannot drift into disagreeing about
-    /// what was read — only, deliberately, about what to do with an unknown.
+    /// It lives here next to `advisory` so the two readings of the one key are decided in one place and
+    /// cannot drift into disagreeing about what was read — only, deliberately, about what to do with an
+    /// unknown.
     public static func nudgeShouldPresent(for reading: OSInlinePredictionReading) -> Bool {
         reading != .off
     }
@@ -103,7 +99,7 @@ public enum OSInlinePredictionSwitchResult: Equatable, Sendable {
     case notApplied(stillReading: OSInlinePredictionReading)
 }
 
-/// The one place NextTyped writes the undocumented global key.
+/// The one place NextTyped writes the undocumented global key that turns macOS inline predictions off.
 /// It runs only from a user click, never automatically, and it verifies every write by reading it back.
 public struct OSInlinePredictionSwitch: Sendable {
     private let store: any OSInlinePredictionStore

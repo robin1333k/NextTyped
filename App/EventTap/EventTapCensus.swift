@@ -24,6 +24,14 @@ final class EventTapCensus {
         Task { @MainActor [weak self] in self?.run(at: now) }
     }
 
+    #if DEBUG
+    /// Harness command `census.run`: one read now, skipping the timeout trigger and the 60 s slot.
+    func runNow() {
+        pending = false
+        run(at: ProcessInfo.processInfo.systemUptime)
+    }
+    #endif
+
     private func run(at now: Double) {
         pending = false
         guard let verdict = EventTapLeakPolicy.verdict(readResult: Self.readTapList(),

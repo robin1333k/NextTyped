@@ -1,9 +1,6 @@
 import Testing
 @testable import NextTypedCore
 
-///  build item 5 — the FIM prompt *shape*: which sentinel goes where, which block is pinned
-/// for reuse, and how much of the prompt budget the suffix `S` may claim.
-///
 /// The engine owns the tokenizer and the MLX call; everything here is the arithmetic that decides what
 /// it feeds them, so it is tested with no model. The high-value property is the ordering split: SPM and
 /// PSM put the *same* three pieces in a different order, and getting it wrong yields a prompt that still
@@ -105,8 +102,8 @@ import Testing
 
     // MARK: Suffix budget
 
-    /// `S` gets ~¼ of the prompt budget. The remaining ¾ is `P`, which is the side the
-    /// model actually continues from.
+    /// `S` gets ~¼ of the prompt budget. The remaining ¾ is `P`, which is the side the model
+    /// actually continues from.
     @Test func suffixBudgetIsAQuarterOfTheWindow() {
         #expect(FIMPrompt.suffixTokenBudget(windowMax: 512) == 128)
         #expect(FIMPrompt.suffixTokenBudget(windowMax: 400) == 100)

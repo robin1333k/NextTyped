@@ -2,8 +2,8 @@ import AppKit
 import NextTypedCore
 import SwiftUI
 
-/// Privacy pane: the canonical disclosure home for the context sources and the enable
-/// surface for screen-context OCR.
+/// Privacy pane: the canonical disclosure home for the context sources and the enable surface for
+/// screen-context OCR.
 ///
 /// Two principles shape this screen:
 ///   - Off by default, granted explicitly. The OCR toggle ships off. Turning it on shows a
@@ -16,6 +16,7 @@ import SwiftUI
 struct PrivacySettingsView: View {
     @EnvironmentObject private var coordinator: AppCoordinator
     @State private var showingExplainer = false
+    @State private var showingAppearanceExplainer = false
     @ObservedObject private var updater = UpdateController.shared
     @State private var showingLearned = false
     @State private var confirmingRepairReset = false
@@ -41,7 +42,10 @@ struct PrivacySettingsView: View {
             replySection
             clipboardSection
             screenTextSection
+            appearanceSection
             writingStyleSection
+            MyDetailsSection()
+            NeverSuggestSection()
             updateCheckSection
             deleteSection
         }
@@ -62,6 +66,14 @@ struct PrivacySettingsView: View {
                 },
                 onCancel: { showingExplainer = false })
         }
+        .sheet(isPresented: $showingAppearanceExplainer) {
+            AppearanceProbeExplainer(
+                onContinue: {
+                    showingAppearanceExplainer = false
+                    coordinator.setHostAppearanceMatchingEnabled(true)
+                },
+                onCancel: { showingAppearanceExplainer = false })
+        }
         .sheet(isPresented: $showingLearned, onDismiss: { Task { await refreshProfileState() } }) {
             LearnedProfileView(onClose: { showingLearned = false })
                 .environmentObject(coordinator)
@@ -78,7 +90,7 @@ struct PrivacySettingsView: View {
     //
     // Each source is its own section: the header names the source, the first row is its switch (or its
     // fixed state), and the disclosure facts sit in a "What this reads and keeps" group under it. The
-    // facts stay word for word. A non-guarantee is never inside a group.
+    // facts stay word for word. A non-guarantee is never inside a group..
 
     private static let keptTransient = "Used for the current completion, then discarded. Never saved, "
         + "never learned from."
@@ -133,7 +145,6 @@ struct PrivacySettingsView: View {
         } header: {
             Text("The message you are replying to")
         }
-        // An appearance probe source section can go after the clipboard one.
     }
 
     private var clipboardState: ClipboardRowState {
@@ -212,14 +223,62 @@ struct PrivacySettingsView: View {
                                    + "numbers, IBANs, one-time codes, passwords typed after \"password:\" or "
                                    + "\"token=\", private keys, API keys from well-known services, login "
                                    + "tokens (JWTs) and passwords inside links are removed from recognised text. "
-                                   + "Any app switched off in the Apps pane is excluded entirely. The \"Only apps I turn "
-                                   + "on\" mode does not apply here: apps you did not switch on are still read."),
+                                   + "With \"Complete in\" set to \"Every app\", an app you switched off in the Apps pane is "
+                                   + "never read or captured. With \"Only apps I turn on\", only apps you switched on "
+                                   + "are read or captured. Apps the Apps pane shows as \"Off, blocklisted\", such as Terminal, are "
+                                   + "read with \"Every app\" unless you switch them off."),
                 ("Kept", "Recognised on this Mac and used for the current completion only. Never saved to "
                          + "disk, never leaves your Mac."),
             ])
         } header: {
             Text("Screen text (OCR)")
         }
+    }
+
+    // MARK: Ghost appearance
+
+    private var appearanceSection: some View {
+        Section {
+            HStack(alignment: .top) {
+                SettingsToggleRow(
+                    title: "Match the ghost to the app",
+                    subtitle: "Off by default. Uses the colours and text size next to your cursor so the ghost "
+                        + "stays readable on dark editors and light pages. Needs Screen Recording permission.",
+                    isOn: Binding(
+                        get: { coordinator.isHostAppearanceEnabled },
+                        set: { wantsOn in
+                            if !wantsOn { coordinator.setHostAppearanceMatchingEnabled(false) }
+                            else if Permissions.hasScreenRecording { coordinator.setHostAppearanceMatchingEnabled(true) }
+                            else { showingAppearanceExplainer = true }
+                        }))
+                appearanceBadge
+            }
+            if coordinator.hostAppearanceNeedsPermission {
+                SettingsNotice(
+                    kind: .attention, title: "Waiting for Screen Recording permission",
+                    message: "The switch shows off because nothing is measured yet. Allow NextTyped under "
+                             + "Screen Recording in System Settings, then quit and reopen it.") {
+                    Button("Open Settings") { Permissions.openSettings(for: .screenRecording) }
+                    Button("Turn off") { coordinator.setHostAppearanceMatchingEnabled(false) }
+                }
+            }
+            factsGroup([
+                ("Reads", "A small strip of pixels left of your cursor, only after a suggestion is due in a "
+                          + "field. Never in password fields. NextTyped's own windows are left out. macOS "
+                          + "shows its screen recording indicator while it measures."),
+                ("Kept", "The picture is reduced to two colours and a text height in memory and dropped at "
+                         + "once. Only those numbers are kept, until you leave the field. Never saved to "
+                         + "disk, never used as context for the model, never leaves your Mac."),
+            ])
+        } header: {
+            Text("Ghost appearance")
+        }
+    }
+
+    private var appearanceBadge: StatusBadge {
+        if coordinator.hostAppearanceNeedsPermission { return StatusBadge(kind: .attention, label: "Waiting for permission") }
+        if coordinator.isHostAppearanceEnabled { return StatusBadge(kind: .ok, label: "On") }
+        return StatusBadge(kind: .off, label: "Off")
     }
 
     private var screenTextBadge: StatusBadge {
@@ -230,8 +289,8 @@ struct PrivacySettingsView: View {
 
     // MARK: Update check
 
-    /// The update check is the one network use the app has. It reads
-    /// nothing from the Mac, so it sits beside the context sources as a disclosure, not a switch.
+    /// The update check is the one network use the app has. It reads nothing from the Mac, so it sits
+    /// beside the context sources as a disclosure, not a switch.
     private var updateCheckSection: some View {
         Section {
             VStack(alignment: .leading, spacing: 8) {
@@ -301,6 +360,7 @@ struct PrivacySettingsView: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            .disclosureGroupStyle(WholeRowDisclosureStyle())
         } header: {
             Text("Writing style")
         }
@@ -314,15 +374,19 @@ struct PrivacySettingsView: View {
         Section {
             SettingsDestructiveRow(
                 title: "Delete learned profile",
-                // An unreadable profile counts as present: deleting it is the repair.
-                isEnabled: !profileIsEmpty || coordinator.learnedProfileIsUnreadable,
+                // A profile file on disk counts as present, readable or not: deleting it is the repair.
+                isEnabled: ProfileDeleteRowPolicy.isEnabled(
+                    profileIsEmpty: profileIsEmpty,
+                    unreadableLatched: coordinator.learnedProfileIsUnreadable,
+                    fileExists: coordinator.learnedProfileFileExists()
+                        || coordinator.storedDetailsFileExists() || !coordinator.myDetails.isEmpty),
                 confirmTitle: Self.resetTitle,
                 confirmMessage: Self.resetMessage,
                 action: resetProfile)
         } header: {
             Text("Delete")
         } footer: {
-            Text("Removes the encrypted writing-style profile and its key.")
+            Text("Removes the encrypted writing-style profile, your details and their key.")
         }
     }
 
@@ -331,11 +395,12 @@ struct PrivacySettingsView: View {
             SettingsFacts(rows: rows)
                 .padding(.top, 4)
         }
+        .disclosureGroupStyle(WholeRowDisclosureStyle())
     }
 
     private static let resetTitle = "Delete everything NextTyped has learned about your writing?"
-    private static let resetMessage = "The encrypted profile and its key are removed. NextTyped starts "
-        + "learning again from scratch if the setting stays on."
+    private static let resetMessage = "The encrypted profile, your details and their key are removed. "
+        + "NextTyped starts learning again from scratch if the setting stays on."
 
     private func resetProfile() {
         Task {
@@ -349,9 +414,9 @@ struct PrivacySettingsView: View {
     }
 }
 
-/// The pre-permission explainer. macOS gives one blunt Screen Recording prompt
-/// with no room to explain; this sheet is where the user finds out what is captured and what protects
-/// them, *before* that dialog appears — and where "No thanks" costs nothing.
+/// The pre-permission explainer. macOS gives one blunt Screen Recording prompt with no room to
+/// explain; this sheet is where the user finds out what is captured and what protects them, *before*
+/// that dialog appears — and where "No thanks" costs nothing.
 struct ScreenRecordingExplainer: View {
     let onContinue: () -> Void
     let onCancel: () -> Void
@@ -395,8 +460,45 @@ struct ScreenRecordingExplainer: View {
     }
 }
 
-/// The one place the RAM-only stall is worded, shown by both the Privacy pane and
-/// the transparency view.
+/// Shown before the Screen Recording prompt for appearance matching, so the user knows what the
+/// permission is for while declining still costs nothing.
+struct AppearanceProbeExplainer: View {
+    let onContinue: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                Image(systemName: "paintpalette").font(.largeTitle).foregroundStyle(.tint)
+                Text("Match the ghost to the app").font(.title3.weight(.semibold))
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                line("macOS will ask for Screen Recording permission. NextTyped uses it to look at a small "
+                     + "strip of pixels next to your cursor.")
+                line("It reads the background colour, the text colour and the text height, then drops the "
+                     + "picture. Nothing is saved, used as context or sent anywhere.")
+                line("It does not run in password fields, and NextTyped's own windows are left out.")
+                line("You can turn this off at any time.")
+            }
+            HStack {
+                Spacer()
+                Button("Not now", action: onCancel)
+                Button("Continue", action: onContinue).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(24)
+        .frame(width: 460)
+    }
+
+    private func line(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("•").foregroundStyle(.secondary)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// The one place the RAM-only stall is worded, shown by both the Privacy pane and the transparency view.
 ///
 /// It exists as one type because the sentence is a promise ("we are not saving this"), and two
 /// hand-written copies of a promise drift apart. It states a consequence, never a cause: from inside the
@@ -420,5 +522,117 @@ struct ProfileNotSavingNotice<Action: View>: View {
 extension ProfileNotSavingNotice where Action == EmptyView {
     init(title: String) {
         self.init(title: title, action: { EmptyView() })
+    }
+}
+
+/// "My details" section: the five values offered as a ghost after a cue such as "my email is".
+/// Stored and sealed by the coordinator; this view keeps an unsaved draft and nothing else.
+struct MyDetailsSection: View {
+    @EnvironmentObject private var coordinator: AppCoordinator
+    @State private var draft = MyDetails()
+    @State private var failure: String?
+
+    var body: some View {
+        Section {
+            if coordinator.myDetailsUnreadable {
+                SettingsNotice(
+                    kind: .attention, title: "Your stored details can't be read",
+                    message: "The file stays as it is and nothing is saved over it. "
+                        + "\"Delete learned profile\" below removes them so you can enter them again.")
+            }
+            TextField("Name", text: $draft.name, prompt: Text("Your name"))
+            TextField("Email", text: $draft.email, prompt: Text(verbatim: "you@example.com"))
+            TextField("Phone", text: $draft.phone, prompt: Text("Your phone number"))
+            TextField("Postal address", text: $draft.postalAddress, prompt: Text("Street, town"),
+                      axis: .vertical)
+                .lineLimit(1...3)
+            TextField("Sign-off line", text: $draft.signOff, prompt: Text("The name under \"Best regards,\""))
+            HStack {
+                if let failure {
+                    Text(failure).foregroundStyle(.red).font(.subheadline)
+                }
+                Spacer()
+                Button("Revert") { draft = coordinator.myDetails; failure = nil }
+                    .disabled(draft == coordinator.myDetails)
+                Button("Save", action: save)
+                    .disabled(draft == coordinator.myDetails || coordinator.myDetailsUnreadable)
+            }
+        } header: {
+            Text("My details")
+        } footer: {
+            Text("After a phrase like \"my email is\" or \"Best regards,\" NextTyped suggests the detail "
+                 + "you entered here, without the model. The suggestion is on screen like any other, so a "
+                 + "screen share or a recording shows it. Stored encrypted on this Mac, never learned and "
+                 + "never sent. \"Delete learned profile\" removes them.")
+        }
+        .onAppear { draft = coordinator.myDetails }
+        .onChange(of: coordinator.myDetails) { _, stored in draft = stored }
+    }
+
+    private func save() {
+        let value = draft
+        Task {
+            switch await coordinator.saveMyDetails(value) {
+            case .saved: failure = nil
+            case .unreadable: failure = "Not saved: the stored details can't be read."
+            case .notSaved: failure = "Not saved. Try again."
+            }
+        }
+    }
+}
+
+/// "Never suggest" section: words and phrases that are cut out of every ghost. Parsing and limits are
+/// `BlockedWordList` (Core); this view adds none of its own.
+private struct NeverSuggestSection: View {
+    @EnvironmentObject private var coordinator: AppCoordinator
+    @State private var input = ""
+    @State private var error: String?
+
+    var body: some View {
+        Section {
+            ForEach(coordinator.blockedWords, id: \.self) { entry in
+                HStack {
+                    Text(entry)
+                    Spacer()
+                    Button {
+                        coordinator.removeBlockedWord(entry)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove \(entry)")
+                    .accessibilityLabel("Remove \(entry)")
+                }
+            }
+            if coordinator.blockedWords.isEmpty {
+                Text("No words or phrases.").foregroundStyle(.secondary)
+            }
+            HStack {
+                TextField("Add word or phrase", text: $input, prompt: Text("A word or a short phrase"))
+                    .labelsHidden()
+                    .onSubmit(add)
+                    .onChange(of: input) { _, _ in error = nil }
+                Button("Add", action: add)
+                    .disabled(input.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if let error {
+                Text(error).foregroundStyle(.red).font(.subheadline)
+            }
+            Button("Remove all", role: .destructive) { coordinator.removeAllBlockedWords() }
+                .disabled(coordinator.blockedWords.isEmpty)
+        } header: {
+            Text("Never suggest")
+        } footer: {
+            Text("A suggestion is cut before any word or phrase listed here, ignoring case. Whole words only. "
+                 + "The list stays on this Mac, is never learned from, and \"Delete learned profile\" leaves it alone. "
+                 + "Only \"Remove all\" clears it.")
+        }
+    }
+
+    private func add() {
+        switch coordinator.addBlockedWord(input) {
+        case .success: input = ""; error = nil
+        case .failure(let failure): error = failure.message
+        }
     }
 }

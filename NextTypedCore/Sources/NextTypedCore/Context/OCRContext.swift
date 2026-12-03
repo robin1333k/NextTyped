@@ -1,7 +1,7 @@
 import Foundation
 
-/// The two roles screen-context OCR plays in one prediction. They occupy
-/// **different prompt slots**, which is why they are separate fields rather than one blob:
+/// The two roles screen-context OCR plays in one prediction. They occupy **different prompt slots**,
+/// which is why they are separate fields rather than one blob:
 ///
 ///   - `focusedFill` is the **(A) fallback** — the focused window's own text, read from pixels because
 ///     AX is blind or partial there. It competes with `windowContext` for the focusedDoc slot and only

@@ -5,8 +5,9 @@ one measurement: the rate at which **arm 1** of `RunningThoughtGate` refuses a c
 many independent carets.
 
 **What it deliberately is not.** It carries **no author identity** and **no ground-truth middles**, so
-it cannot stand in for a corpus of real authors with known middles. Do not extend it into one; the two
-have different requirements.
+it is strictly weaker than a bilingual split-author corpus, and it is independent of that corpus's
+German licensing question. Do not extend it into one; the two have different
+requirements and different blockers.
 
 **Stated plainly, because the numbers look odd otherwise.** `prose.txt`, `correspondence.txt` and
 `notes.txt`/`notizen.txt` are the **same documents rewritten** in the other language — a deliberate
@@ -26,8 +27,9 @@ asserts a non-zero structural-origin count precisely so that removal shows up as
 as a smaller number.
 
 Layout, read by `RunningThoughtArm1CorpusWalk` through `#filePath` (no SPM resource declaration, the
-`PredictPathScanCostBenchmark` precedent). The walk can write a TSV of refused carets, which carries
-each prefix verbatim, so an offline probe never needs to open these files:
+`PredictPathScanCostBenchmark` precedent). The offline probe `eval/probe_arm1_refusal_cost.py` never
+opens these files: it consumes the walk's TSV of refused carets, which carries each prefix verbatim.
+That is the design point — one owner of the corpus, one owner of the gate call:
 
     NextTypedCore/Tests/Corpora/running-thought/en/*.txt
     NextTypedCore/Tests/Corpora/running-thought/de/*.txt

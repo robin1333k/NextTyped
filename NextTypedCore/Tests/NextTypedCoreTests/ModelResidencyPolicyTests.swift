@@ -1,10 +1,10 @@
 import Testing
 @testable import NextTypedCore
 
-/// Full-ladder tests for the `ModelResidencyPolicy` reducer. Because the reducer is
-/// **time-free** (the clock is just `now: TimeInterval` on the events), the whole 30 s-flush /
-/// 2.5 min-unload ladder is exercised by feeding events + ticks and asserting the returned effects — no
-/// real waiting, no running app. Categories mirror the issue's plan: cap · idle-flush · focus-loss-flush ·
+/// Full-ladder tests for the `ModelResidencyPolicy` reducer. Because the reducer is **time-free** (the
+/// clock is just `now: TimeInterval` on the events), the whole 30 s-flush / 2.5 min-unload ladder is
+/// exercised by feeding events + ticks and asserting the returned effects — no real waiting, no running
+/// app. Categories mirror the issue's plan: cap · idle-flush · focus-loss-flush ·
 /// warm-state-suppresses-unload · absence-unload · away-signals · context-switch · no-thrash · reload.
 @Suite struct ModelResidencyPolicyTests {
 
@@ -233,6 +233,53 @@ import Testing
         #expect(P.Config(unloadAbsenceSeconds: 99).unloadRule == .whenAway(absenceSeconds: 99))
     }
 
+    // MARK: Memory headroom
+
+    private func make(headroom: P.MemoryHeadroom, rule: P.UnloadRule = .whenAway(absenceSeconds: 150)) -> P {
+        P(config: .init(cacheLimitBytes: 4096, unloadRule: rule, headroom: headroom))
+    }
+
+    @Test func lowHeadroomHoldsLoadsAndUnloadsUnderEveryRule() {
+        var p = make(headroom: .init(lowBytes: 100, resumeBytes: 500), rule: .never)
+        _ = p.start(now: 0)
+        _ = p.handle(.predictionActivity(app: "A", now: 0))
+        #expect(p.handle(.memoryHeadroom(availableBytes: 101)) == [])
+        #expect(p.handle(.memoryHeadroom(availableBytes: 99)) == [.holdLoads(true), .unloadModel])
+        #expect(p.handle(.memoryHeadroom(availableBytes: 50)) == [])       // held and unloaded already
+    }
+
+    @Test func theHoldBlocksThePreWarmUntilHeadroomRecoversToResume() {
+        var p = make(headroom: .init(lowBytes: 100, resumeBytes: 500))
+        _ = p.start(now: 0)
+        _ = p.handle(.memoryHeadroom(availableBytes: 99))
+        #expect(p.handle(.focusChanged(editable: true, app: "A", now: 5)) == [.preloadSkippedLowMemory])
+        #expect(p.handle(.memoryHeadroom(availableBytes: 499)) == [])      // between low and resume
+        #expect(p.handle(.memoryHeadroom(availableBytes: 500)) == [.holdLoads(false)])
+        #expect(p.handle(.focusChanged(editable: true, app: "A", now: 10)) == [.preloadModel])
+    }
+
+    @Test func aPredictUnderTheHoldDoesNotMarkTheModelLoaded() {
+        var p = make(headroom: .init(lowBytes: 100, resumeBytes: 500))
+        _ = p.start(now: 0)
+        _ = p.handle(.memoryHeadroom(availableBytes: 99))
+        _ = p.handle(.predictionActivity(app: "A", now: 5))
+        #expect(p.state == .unloaded)
+        #expect(p.handle(.memoryHeadroom(availableBytes: 99)) == [])       // no repeated unload
+    }
+
+    @Test func headroomIsIgnoredWithoutLimits() {
+        var p = make()
+        _ = p.start(now: 0)
+        #expect(p.handle(.memoryHeadroom(availableBytes: 0)) == [])
+    }
+
+    @Test func headroomLimitsFollowTheMachinesMemory() {
+        let gb = 1 << 30
+        #expect(P.MemoryHeadroom.forPhysicalMemory(32 * gb)
+                == .init(lowBytes: 32 * gb / 100 * 15, resumeBytes: 32 * gb / 100 * 15 + 5 * gb))
+        #expect(P.MemoryHeadroom.forPhysicalMemory(8 * gb) == .init(lowBytes: 2 * gb, resumeBytes: 7 * gb))
+    }
+
     // MARK: Manual unload
 
     @Test func manualUnloadFromLoadedUnloadsOnce() {
@@ -261,5 +308,51 @@ import Testing
         var p = make(rule: .never)
         _ = p.start(now: 0)
         #expect(p.handle(.manualUnload) == [.unloadModel])
+    }
+
+    // MARK: Engine load event (a model-choice reload while unloaded)
+
+    /// Settings in front, writing app away: the away rule unloads, then a model pick reloads the weights.
+    private func unloadedByAwayRule() -> P {
+        var p = make()
+        _ = p.start(now: 0)
+        _ = p.handle(.predictionActivity(app: "A", now: 1))
+        _ = p.handle(.frontmostAppChanged(app: "Settings", now: 2))
+        #expect(p.handle(.tick(now: 152)) == [.unloadModel])
+        return p
+    }
+
+    @Test func aLoadEventAfterAnUnloadMakesTheModelLoadedAgain() {
+        var p = unloadedByAwayRule()
+        #expect(p.handle(.modelLoaded(now: 160)) == [])
+        #expect(p.state == .loaded)
+    }
+
+    @Test func manualUnloadWorksAfterAReload() {
+        var p = unloadedByAwayRule()
+        _ = p.handle(.modelLoaded(now: 160))
+        #expect(p.handle(.manualUnload) == [.unloadModel])
+    }
+
+    @Test func screenLockUnloadsAfterAReload() {
+        var p = unloadedByAwayRule()
+        _ = p.handle(.modelLoaded(now: 160))
+        #expect(p.handle(.screenLocked) == [.unloadModel])
+    }
+
+    @Test func theAwayRuleUnloadsAReloadedModelAfterAFullAbsenceFromTheReload() {
+        var p = unloadedByAwayRule()
+        _ = p.handle(.modelLoaded(now: 160))
+        #expect(p.handle(.tick(now: 165)) == [])             // the reload is not an instant re-unload
+        #expect(p.handle(.tick(now: 200)) == [.flushCache])  // idle flush first, 40 s after the load
+        #expect(p.handle(.tick(now: 311)) == [.unloadModel]) // 151 s after the load
+    }
+
+    @Test func aLoadEventWhileAlreadyLoadedChangesNothing() {
+        var p = make()
+        _ = p.start(now: 0)
+        _ = p.handle(.predictionActivity(app: "A", now: 1))
+        #expect(p.handle(.modelLoaded(now: 10)) == [])
+        #expect(p.handle(.tick(now: 31)) == [.flushCache])   // the idle clock still counts from t=1
     }
 }

@@ -6,25 +6,24 @@
 /// *predict path itself* added `personalization` — so there was no point at which the struct was known
 /// complete, and the App was the last writer. This is that point.
 ///
-/// It sits **behind** the `ContextProvider` seam rather than replacing it: the provider still
-/// gathers the text, this owns its *composition* — the rejections, the eligibility proof, and the
+/// It sits **behind** the `ContextProvider` seam rather than replacing it: the provider still gathers
+/// the text, this owns its *composition* — the rejections, the eligibility proof, and the
 /// personalization segment.
 @MainActor
 public protocol ContextAssembling {
-    /// A complete `TypingContext`, or the typed `ContextRejection` for a surface that may not produce one
-    /// .
+    /// A complete `TypingContext`, or the typed `ContextRejection` for a surface that may not produce
+    /// one.
     ///
     /// `nil` means **cancelled**, and only that: the assembly awaits, so a caller that cancels mid-flight
     /// gets `nil` back and is expected to check `Task.isCancelled` itself. A rejection is never `nil`.
     func assembledContext() async -> ContextOutcome?
 }
 
-/// The capture side of the style profile, as the assembler needs it: a surface it accepted is
-/// *proven eligible*, and a context it returns already carries the frozen style segment.
+/// The capture side of the style profile, as the assembler needs it: a surface it accepted is *proven
+/// eligible*, and a context it returns already carries the frozen style segment.
 ///
-/// Two calls rather than one because they answer to different ADRs — the first is a privacy proof
-/// , the second a prompt-front segment — and the order between them is what this
-/// module now guarantees.
+/// Two calls rather than one because they answer to different ADRs — the first is a privacy proof, the
+/// second a prompt-front segment — and the order between them is what this module now guarantees.
 @MainActor
 public protocol ContextPersonalizing {
     /// The predict path produced a real context for this surface: the **positive eligibility proof** that
@@ -38,26 +37,23 @@ public protocol ContextPersonalizing {
 /// Assembles the complete `TypingContext` the predict path consumes.
 ///
 /// **Typed rejections, one verdict.** A surface produces no context when it is a secure field, when it is
-/// window chrome (both decided by the `ContextProvider` at the earliest trust boundary and
-/// arriving here as its `.rejected`), or when the app is **disabled by policy**. Each reason
-/// is a `ContextRejection`. The third used to
-/// live in the App, two statements deep in `runPredict`, where the other two could not be seen.
+/// window chrome (decided by the `ContextProvider` at the earliest trust boundary and arriving here as
+/// its `.rejected`), or when the app is **disabled by policy**. Each reason is a `ContextRejection`. The
+/// third used to live in the App, two statements deep in `runPredict`, where the other two could not be
+/// seen.
 ///
 /// **That `nil` is a privacy guarantee, not a convenience filter.** Reaching `noteEligibleSurface` *is*
-/// the fail-closed eligibility proof for own-text capture: keystrokes arrive at
-/// the tap before anything knows what field they landed in, so the capture buffer fills optimistically
-/// and commits only against that proof. A surface rejected here never produces it, so what was typed
-/// into it is **discarded rather than learned**. Whoever moves the rejection below the proof moves a
-/// password into the style profile.
+/// the fail-closed eligibility proof for own-text capture: keystrokes arrive at the tap before anything
+/// knows what field they landed in, so the capture buffer fills optimistically and commits only against
+/// that proof. A surface rejected here never produces it, so what was typed into it is **discarded rather
+/// than learned**. Whoever moves the rejection below the proof moves a password into the style profile.
 ///
 /// **The policy is read fresh on every call.** `verdict` is a closure, not a stored value, precisely so
 /// it cannot be cached into an `init`: today's per-keystroke `UserDefaults` read is what makes the
 /// Apps-pane switch take effect on the next prediction with no relaunch and no extra wiring.
 ///
-/// **Personalization is resolved before returning.** A context handed on without its style
-/// segment makes the first primed predict look redundant to `SuggestionSession.isRedundant`, which then
-/// replays the un-primed suggestion. That was App statement order plus a comment; here it is the module's
-/// own invariant — there is no way to obtain a context that has not been through it.
+/// That was App statement order plus a comment; here it is the module's own invariant — there is no way
+/// to obtain a context that has not been through it.
 @MainActor
 public struct ContextAssembler: ContextAssembling {
     private let provider: ContextProvider
@@ -66,10 +62,12 @@ public struct ContextAssembler: ContextAssembling {
     private let personalization: ContextPersonalizing
     private let languagePolicy: () -> LanguagePolicy
     private let languageIdentifier: LanguageIdentifying?
+    private let writingLanguages: () -> WritingLanguages
+    private let readsLanguage: () -> Bool
+    private let appLanguagePins: () -> AppLanguagePins
     private let clipboard: ((TypingContext) async -> String?)?
 
     /// - Parameters:
-    ///   - provider: the seam that gathers the text (and rejects secure fields and chrome).
     ///   - verdict: the enablement policy, **re-read on every call** — see the
     ///     type's note. An app that exposes no bundle ID is judged as `""`, not silently exempted.
     ///   - log: the sink for the `[gate]: app-off` token. App: `acLog`.
@@ -77,6 +75,13 @@ public struct ContextAssembler: ContextAssembling {
     ///   - languagePolicy: the language off switch, **re-read on every call**. With nothing
     ///     switched off the assembler does not touch `languageIdentifier`.
     ///   - languageIdentifier: the port that reads the paragraph tail. `nil` behaves like no policy.
+    ///   - writingLanguages: the languages the user writes in, **re-read on every call**. Narrows the
+    ///     reading before the off switch judges it; empty leaves it alone.
+    ///   - readsLanguage: whether a feature other than the off switch needs the language reading, **re-read
+    ///     on every call**. With nothing switched off the reading then runs only at a typed boundary, and
+    ///     only a sure reading becomes a verdict (`allowed`); an unsure one stays `nil` and logs nothing.
+    ///   - appLanguagePins: the per-app language pins, **re-read on every call**. A pinned app's language
+    ///     replaces the reading before the off switch judges it.
     ///   - clipboard: decides the clipboard context for an accepted surface. Async so the
     ///     pasteboard read runs off the main actor, where the event tap lives. Called only after the
     ///     verdict check and never for a rejected surface, so a disabled app or a secure field never
@@ -88,6 +93,9 @@ public struct ContextAssembler: ContextAssembling {
         personalization: ContextPersonalizing,
         languagePolicy: @escaping () -> LanguagePolicy = { LanguagePolicy() },
         languageIdentifier: LanguageIdentifying? = nil,
+        writingLanguages: @escaping () -> WritingLanguages = { WritingLanguages() },
+        appLanguagePins: @escaping () -> AppLanguagePins = { AppLanguagePins() },
+        readsLanguage: @escaping () -> Bool = { false },
         clipboard: ((TypingContext) async -> String?)?
     ) {
         self.provider = provider
@@ -96,6 +104,9 @@ public struct ContextAssembler: ContextAssembling {
         self.personalization = personalization
         self.languagePolicy = languagePolicy
         self.languageIdentifier = languageIdentifier
+        self.writingLanguages = writingLanguages
+        self.appLanguagePins = appLanguagePins
+        self.readsLanguage = readsLanguage
         self.clipboard = clipboard
     }
 
@@ -123,24 +134,55 @@ public struct ContextAssembler: ContextAssembling {
         }
         if Task.isCancelled { return nil }
 
-        // Personalization. Reaching here IS the fail-closed eligibility proof for capture:
-        // the provider rejects secure fields and window chrome and the block above
-        // turns a disabled app into a rejection too, so none of those surfaces ever proves eligible
-        // and their buffer is discarded rather than learned. The injected segment is the one frozen at
-        // this burst's context switch, never re-selected per keystroke.
+        // Personalization. Reaching here IS the fail-closed eligibility proof for capture: the
+        // provider rejects secure fields and window chrome and the block above turns a disabled app
+        // into a rejection too, so none of those surfaces ever proves eligible and their buffer is
+        // discarded rather than learned. The injected segment is the one frozen at this burst's
+        // context switch, never re-selected per keystroke.
         if case .context(var usable) = outcome {
             personalization.noteEligibleSurface(bundleID: usable.bundleID)
-            // Language off switch: after the eligibility proof, so a switched-off
-            // language suppresses suggestions but not learning. With nothing
-            // switched off this does nothing, not even a port call.
+            // Language off switch: after the eligibility proof, so a switched-off language suppresses
+            // suggestions but not learning. With nothing switched off this does nothing, not even a
+            // port call.
             let policy = languagePolicy()
-            if !policy.disabled.isEmpty, let languageIdentifier {
-                let tail = LanguagePolicy.paragraphTail(of: usable.textBeforeCaret)
-                usable.languageVerdict = policy.verdict(for: languageIdentifier.reading(of: tail))
+            if let languageIdentifier {
+                if !policy.disabled.isEmpty {
+                    let tail = LanguagePolicy.paragraphTail(of: usable.textBeforeCaret)
+                    let effective = appLanguagePins().effectiveLanguage(
+                        app: usable.bundleID, detected: languageIdentifier.reading(of: tail),
+                        languages: writingLanguages())
+                    if let line = effective.logLine { log(line) }
+                    usable.languageVerdict = policy.verdict(for: effective.reading)
+                    // The off switch keeps the long floor. A feature that only names the language
+                    // (the confusable fix) may use the short one: a reading under the long floor
+                    // that names an allowed language is stamped, one that names a switched-off
+                    // language stays open.
+                    if usable.languageVerdict == .open(.short), readsLanguage(),
+                       case .allowed(let tag) = policy.verdict(
+                           for: effective.reading, minimumLetters: LanguagePolicy.minimumLettersToNameLanguage) {
+                        usable.languageVerdict = .allowed(tag)
+                    }
+                } else if readsLanguage(), usable.textBeforeCaret.last.map({ !$0.isLetter && !$0.isNumber }) == true {
+                    // Nothing is switched off, so no verdict is needed for suppression; a feature that
+                    // reads the language gets `allowed` when the reading is sure, and nothing otherwise.
+                    let tail = LanguagePolicy.paragraphTail(of: usable.textBeforeCaret)
+                    let effective = appLanguagePins().effectiveLanguage(
+                        app: usable.bundleID, detected: languageIdentifier.reading(of: tail),
+                        languages: writingLanguages())
+                    if case .allowed(let tag) = policy.verdict(
+                        for: effective.reading, minimumLetters: LanguagePolicy.minimumLettersToNameLanguage) {
+                        usable.languageVerdict = .allowed(tag)
+                    }
+                }
             }
-            // Clipboard context. Last of the verdicts: a surface rejected above,
-            // or one whose language is switched off, gets no suggestion, so it must not read the
-            // pasteboard (a content read can raise the macOS paste alert) or log a `[clip]` line.
+            // The cue language of the "my details" offer. Cheap: a suffix match against two short
+            // phrase lists, and the recognizer only breaks a tie between them.
+            usable.cueLanguage = MyDetailsCue.language(
+                textBeforeCaret: usable.textBeforeCaret,
+                reading: languageIdentifier?.reading(of: LanguagePolicy.paragraphTail(of: usable.textBeforeCaret)))
+            // Clipboard context. Last of the verdicts: a surface rejected above, or one whose language
+            // is switched off, gets no suggestion, so it must not read the pasteboard (a content read
+            // can raise the macOS paste alert) or log a `[clip]` line.
             if let clipboard, !Self.isLanguageOff(usable.languageVerdict) {
                 usable.clipboardContext = await clipboard(usable)
                 if Task.isCancelled { return nil }

@@ -1,10 +1,10 @@
 #if DEBUG
 import Foundation
 
-/// The DEBUG-only query channel of the runtime harness: a UNIX-domain socket
-/// speaking line-delimited JSON — one request object per line in, one reply object per line out.
-/// Compiled only into DEBUG builds and started only when `NEXTTYPED_HARNESS_SOCKET` is set, so a
-/// normal launch (and every release build) has no listener at all.
+/// The DEBUG-only query channel of the runtime harness: a UNIX-domain socket speaking line-delimited
+/// JSON — one request object per line in, one reply object per line out. Compiled only into DEBUG
+/// builds and started only when `NEXTTYPED_HARNESS_SOCKET` is set, so a normal launch (and every
+/// release build) has no listener at all.
 ///
 /// The server owns nothing but the socket: every request is handed to `handler` on the caller's
 /// choice of actor (the coordinator answers on the main actor) and the returned JSON is written back.

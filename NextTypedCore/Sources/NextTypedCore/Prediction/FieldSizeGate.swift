@@ -1,6 +1,5 @@
-/// Decides whether a continuation may be generated for the focused field, based on its
-/// **kind and size** — the third *cold-start* sibling to the `CaretPositionGate` and the
-/// minimum-context gate.
+/// Decides whether a continuation may be generated for the focused field, based on its **kind and
+/// size** — the third *cold-start* sibling to the `CaretPositionGate` and the minimum-context gate.
 ///
 /// The rule: suppress in a **small single-line input** (a search box, a single-line text field,
 /// an address/URL bar) where a multi-word ghost is rarely wanted and mostly noise; allow in a

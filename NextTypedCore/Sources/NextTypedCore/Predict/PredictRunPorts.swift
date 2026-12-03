@@ -1,10 +1,9 @@
 /// The adapters one prediction run reaches the outside world through.
 ///
 /// Three of the run's dependencies already existed as Core seams — `ContextProvider` behind
-/// `ContextAssembling`, `SpellChecker` and `PredictionEngine`
-/// . The five below are the new ones, and they are deliberately narrow: each is the smallest
-/// statement the run has to make to the App, so a fake is a handful of lines and an assertion about the
-/// loop is an assertion about a call.
+/// `ContextAssembling`, `SpellChecker` and `PredictionEngine`. The five below are the new ones, and
+/// they are deliberately narrow: each is the smallest statement the run has to make to the App, so a
+/// fake is a handful of lines and an assertion about the loop is an assertion about a call.
 
 import Foundation
 
@@ -38,7 +37,7 @@ public protocol PredictWaiting {
 public struct CaretReadout<Caret> {
     /// The App's own caret value. Core treats it as opaque.
     public var caret: Caret
-    /// The `Bool`/`Double` facts the gates key on (no AX type crosses the seam).
+    /// The `Bool`/`Double` facts the gates key on.
     public var facts: CaretFacts
 
     public init(caret: Caret, facts: CaretFacts) {
@@ -70,8 +69,8 @@ public protocol FocusTracking {
 
 // MARK: - The reducer port
 
-/// The run's door to `SuggestionSession`, which is **not** reopened here: an event goes in,
-/// effects come back, and the run hands effects back to be executed.
+/// The run's door to `SuggestionSession`, which is **not** reopened here: an event goes in, effects come
+/// back, and the run hands effects back to be executed.
 ///
 /// It is a port rather than a direct dependency because the App does three things at this boundary that
 /// Core has no business doing — the harness sequence counter (`bumpSeq`), the DEBUG `[session]` event log
@@ -91,8 +90,8 @@ public protocol SuggestionReducing<Caret> {
     func handle(_ event: Event) -> [Effect]
 
     /// Execute a batch of effects, carrying the caret **this run** read so a freshly-decided ghost is
-    /// painted where the predict looked. Order within the batch is a guarantee, which is why
-    /// the run hands over a list rather than calling once per effect.
+    /// painted where the predict looked. Order within the batch is a guarantee, which is why the run
+    /// hands over a list rather than calling once per effect.
     func execute(_ effects: [Effect], caret: Caret?)
 
     /// DEBUG observability at the phase boundary — the App's `[skeleton]` line, which harness scenarios
@@ -110,7 +109,6 @@ public protocol SuggestionReducing<Caret> {
 
 /// What a **real** predict just did. One value because the four consumers are one statement.
 public struct PredictActivity: Equatable, Sendable {
-    /// The bundle ID of the app the predict ran into, the warm-state signal for model residency.
     public var app: String?
     /// The suggestion's text, for the harness snapshot's last-suggestion field.
     public var suggestionText: String
@@ -120,9 +118,18 @@ public struct PredictActivity: Equatable, Sendable {
     public var trigger: SuggestionTrigger
     /// Characters before the caret at the surface the predict ran on (harness snapshot's last surface).
     public var prefixLength: Int
+    /// Milliseconds from the start of the engine call to the first words the engine streamed out, or
+    /// nil when it streamed none.
+    public var firstPaintMs: Double?
+    /// Milliseconds from the start of the engine call to the first ghost text reaching the reducer: the
+    /// streamed first words when they painted, else the end of the decode. Nil when no text came back.
+    public var firstGhostMs: Double?
 
     public init(app: String?, suggestionText: String, elapsedMs: Double,
-                trigger: SuggestionTrigger, prefixLength: Int) {
+                trigger: SuggestionTrigger, prefixLength: Int,
+                firstPaintMs: Double? = nil, firstGhostMs: Double? = nil) {
+        self.firstPaintMs = firstPaintMs
+        self.firstGhostMs = firstGhostMs
         self.app = app
         self.suggestionText = suggestionText
         self.elapsedMs = elapsedMs
@@ -133,14 +140,10 @@ public struct PredictActivity: Equatable, Sendable {
 
 /// The single post-predict signal, which the App fans out.
 ///
-/// **One sink, not two.** The rule worth protecting is not that the residency and OCR-cadence
-///  signals exist, but that they fire **together and only after a real predict** — never on the
-/// gated path, where the spell check ran and the model did not. Two adapters are two
-/// half-rules; one call makes the rule structural, and a test can assert its absence.
-///
-/// The DEBUG harness counters ride the same call on purpose: `predicts` in a harness snapshot and
-/// "prediction-relevant activity" for model residency are the same statement, and one source is what stops them
-/// drifting.
+/// **One sink, not two.** The rule worth protecting is not that the residency and OCR-cadence signals
+/// exist, but that they fire **together and only after a real predict** — never on the gated path, where
+/// the spell check ran and the model did not. Two adapters are two half-rules; one call makes the rule
+/// structural, and a test can assert its absence.
 @MainActor
 public protocol PredictActivityRecording {
     func recordPredict(_ activity: PredictActivity)

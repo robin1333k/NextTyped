@@ -38,8 +38,8 @@ struct MenuBarIconPolicyTests {
 
     @Test("A setup hint is not an input: with Accessibility granted and the model ready, a hidden icon stays hidden")
     func setupHintDoesNotForceTheIcon() {
-        // `setupHint` and the why-no-ghost line live in the open menu only (update 2026-10-27).
-        // The only attention inputs are the two below, so a hint cannot reach this policy at all.
+        // `setupHint` and the why-no-ghost line live in the open menu only (update 2026-10-27). The
+        // only attention inputs are the two below, so a hint cannot reach this policy at all.
         let reason = MenuBarIconPolicy.attentionReason(accessibilityMissing: false, modelFailed: false)
         #expect(reason == nil)
         #expect(MenuBarIconPolicy.isInserted(userWantsIcon: false, needsAttention: reason != nil) == false)

@@ -58,7 +58,7 @@ def icon_svg():
         f'<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
         f'<stop offset="0" stop-color="{hexcolor(GRAD_FROM)}"/><stop offset="1" stop-color="{hexcolor(GRAD_TO)}"/></linearGradient>'
         f'<filter id="s" x="-10%" y="-10%" width="120%" height="130%">'
-        f'<feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.3"/></filter></defs>'
+        f'<feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="black" flood-opacity="0.3"/></filter></defs>'
         f'<rect x="{t[0]}" y="{t[1]}" width="{t[2] - t[0]}" height="{t[3] - t[1]}" rx="{TILE_RADIUS}" fill="url(#g)" filter="url(#s)"/>'
         f'{r}</svg>\n')
 

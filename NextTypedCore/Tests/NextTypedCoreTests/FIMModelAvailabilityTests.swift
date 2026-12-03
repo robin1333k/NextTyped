@@ -1,8 +1,7 @@
 import Testing
 @testable import NextTypedCore
 
-/// the FIM model's two failure verdicts have different **lifetimes**, and the defect was one
-/// flag standing for both. These pins are the regression bar for re-merging them.
+/// These pins are the regression bar for re-merging them.
 @Suite struct FIMModelAvailabilityTests {
 
     // MARK: The default state
@@ -28,9 +27,6 @@ import Testing
     }
 
     @Test func theTierTwoUnloadClearsALoadFailure() {
-        // The Tier-2 unload is the decided recovery boundary: a
-        // strong away-signal means the machine idled, which is also when a transient cause (offline,
-        // asleep, low disk, a Hub 5xx) has most likely resolved.
         var availability = FIMModelAvailability()
         availability.recordLoadFailure()
         availability.clearRetryableLoadFailure()

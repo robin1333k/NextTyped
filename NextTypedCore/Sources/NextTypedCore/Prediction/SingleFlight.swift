@@ -1,5 +1,5 @@
-/// Runs one async job at a time and lets later callers join it, so two quick model picks (or a pick and
-/// a predict) share one load instead of starting two.
+/// Runs one async job at a time and lets later callers join it, so two quick model picks (or a pick and a
+/// predict) share one load instead of starting two.
 ///
 /// `forget()` cancels the job in flight and drops it from the slot. The next `run` then starts a new job.
 /// Callers already awaiting the old job still get its (cancelled) result, and their own generation check

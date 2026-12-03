@@ -1,9 +1,6 @@
 import Testing
 @testable import NextTypedCore
 
-/// **both** arms of the running-thought gate apply to a **FIM bridge**, not only to
-/// a forward continuation.
-///
 /// Kept apart from `RunningThoughtGateTests`, which is about the arms themselves. These pin the
 /// *decision that they reach a mid-text caret* — arm 1 upstream of the route, arm 2 computed off the
 /// bridge's own raw middle — which is the property a later "make the gates consistent" pass would
@@ -18,7 +15,7 @@ import Testing
     private let midTextCaret = CaretFacts(hasTextToRight: true)
 
     /// A mid-text caret: text before it *and* text after it, which is the configuration arm 1's premise
-    /// is weakest in (a suffix exists, so a thought demonstrably exists).
+    /// is weakest in (a suffix exists).
     private func midTextContext(before: String) -> TypingContext {
         TypingContext(textBeforeCaret: before,
                       textAfterCaret: " den Rest des Absatzes.",
@@ -38,9 +35,9 @@ import Testing
         // `Protokoll` + a newline is the structural break class C was measured on; one word after it is
         // below `minimumSentenceWords`. The route is FIM (the toggle is on and there IS text to the
         // right), and arm 1 still refuses — upstream of the routing decision, before any bridge is
-        // attempted. Recorded as a decision on 2026-08-31, not as the
-        // accident it was: exempting it would mean the reducer learning the route before it routes, and
-        // would weaken a hard bar on an untested belief.
+        // attempted. Recorded as a decision on 2026-08-31, not as the accident it was: exempting it
+        // would mean the reducer learning the route before it routes, and would weaken a hard bar on an
+        // untested belief.
         var s = fimSession()
         let ctx = midTextContext(before: "Protokoll\nDie ")
         #expect(s.handleReady(.contextReady(ctx, caret: midTextCaret, trigger: .caretMoved))
@@ -126,9 +123,7 @@ import Testing
     @Test func aBridgeThatAbandonsTheRunningThoughtIsRefusedAndLogged() {
         // The reducer half is route-agnostic by construction — it reads one Bool. What changes with
         // this ticket is that a bridge can now SET it, so the refusal and the `[gate]` token are
-        // reachable on a FIM route at all. The token's population therefore grows deliberately
-        // (a counter that silently changes population corrupts the first
-        // measurement anyone takes).
+        // reachable on a FIM route at all. The token's population therefore grows deliberately.
         var s = fimSession()
         let ctx = midTextContext(before: "Protokoll\nDie Sitzung ")
         _ = s.handle(.contextReady(ctx, caret: midTextCaret, trigger: .caretMoved))

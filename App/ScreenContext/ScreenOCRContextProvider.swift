@@ -6,15 +6,15 @@ import ScreenCaptureKit
 import Vision
 import os
 
-/// **Screen-context OCR** (the pixel branch of context gathering): capture the screen, read it
-/// with Vision, attribute each block to its window, and serve the ranked result as prompt context.
+/// **Screen-context OCR**: capture the screen, read it with Vision, attribute each block to its window,
+/// and serve the ranked result as prompt context.
 ///
-/// A **separate provider** from `AXContextProvider` on purpose: grouped by
-/// *mechanism and trust boundary*, not by output field. OCR shares nothing with the AX harvest — a
-/// different permission (Screen Recording vs Accessibility), different frameworks (ScreenCaptureKit +
-/// Vision vs AX), its own cadence, and its own scrub-chain (`isSecure` guards AX reads, not pixels).
-/// Reply-context lives inside `AXContextProvider` precisely because it *is* an AX harvest; a Vision
-/// pipeline in there would be false cohesion.
+/// A **separate provider** from `AXContextProvider` on purpose: grouped by *mechanism and trust
+/// boundary*, not by output field. OCR shares nothing with the AX harvest — a different permission
+/// (Screen Recording vs Accessibility), different frameworks (ScreenCaptureKit + Vision vs AX), its own
+/// cadence, and its own scrub-chain (`isSecure` guards AX reads, not pixels). Reply-context lives inside
+/// `AXContextProvider` precisely because it *is* an AX harvest; a Vision pipeline in there would be
+/// false cohesion.
 ///
 /// **Strictly off the predict path.** A full-screen `.accurate` pass costs 0.3–1.0 s, so `cachedContext`
 /// is a synchronous read of whatever the last pass produced — it never awaits recognition. Passes are
@@ -37,7 +37,6 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
         static let focusedFillChars = 1500
         /// How many ambient windows may reach the prompt.
         static let ambientWindowLimit = 2
-        /// Apps remembered in the recency ordering (v1 app-level).
         static let recencyDepth = 8
         /// Per-call AX messaging timeout, matching `AXContextProvider`'s. Bounds the secure-field guard,
         /// which is the one AX read this provider does on the awaited predict path.
@@ -54,9 +53,9 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
         /// The window the cache describes — serving another window's text would be plain wrong.
         var surfaceKey: String?
         var inFlight = false
-        /// Uptime of the last prediction-relevant keystroke (the model-residency activity signal) — the
-        /// proactive gate. Kept in this lock rather than read from the (main-actor) coordinator,
-        /// because the read happens on whatever executor the async context walk lands on.
+        /// Uptime of the last prediction-relevant keystroke — the proactive gate. Kept in this
+        /// lock rather than read from the (main-actor) coordinator, because the read happens on
+        /// whatever executor the async context walk lands on.
         var lastActivityAt: TimeInterval?
     }
 
@@ -81,20 +80,17 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
     /// allows. Returns `nil` when OCR is off, the cache is empty, expired, or belongs to another
     /// surface — degrade to today's behaviour rather than serve wrong-window context.
     ///
-    /// **LOAD-BEARING PRIVACY INVARIANT — this is the ONLY thing that starts an OCR pass.**
-    /// A refresh is kicked from here and nowhere else, and this is called from exactly one place:
+    /// **LOAD-BEARING PRIVACY INVARIANT — this is the ONLY thing that starts an OCR pass.** A refresh
+    /// is kicked from here and nowhere else, and this is called from exactly one place:
     /// `CompositeContextProvider.currentContext`, *after* `AXContextProvider.currentContext` has
     /// returned a non-`nil` `TypingContext`. A focused secure field is rejected there
     /// (`AXContextProvider.isSecure`), so it yields no context, so no predict happens, so this is
-    /// never called and **no capture is taken** — measured 2026-08-28 as zero `[ocr]` lines across a
-    /// 3 min 41 s password-field focus, several times the TTL.
+    /// never called and **no capture is taken** — measured 2026-08-28 as zero `[ocr]` lines across a 3
+    /// min 41 s password-field focus, several times the TTL.
     ///
-    /// That dormancy, not `focusedFieldIsSecure()`, is what actually keeps OCR off on secure fields.
-    /// **Adding a timer-, notification- or observer-driven refresh would silently delete the
-    /// protection** — the cadence's TTL backstop is a *backstop within* a predict, not a clock of its
-    /// own — and no test would fail. If ambient refresh without typing is ever wanted, guard (ii) has
-    /// to become the real guarantee first, which means proving `focusedFieldIsSecure()` fires (it has
-    /// never been observed to: see the `focusedSecure=` field on the `[ocr]` line below).
+    /// If ambient refresh without typing is ever wanted, guard (ii) has to become the real guarantee
+    /// first, which means proving `focusedFieldIsSecure()` fires (it has never been observed to: see
+    /// the `focusedSecure=` field on the `[ocr]` line below).
     ///
     /// - Parameters:
     ///   - focusedBundleID: the frontmost app, for the per-app switch and the surface key.
@@ -105,7 +101,7 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
         guard settings.enabled, Permissions.hasScreenRecording else { return nil }
 
         let surfaceKey = focusedBundleID ?? "?"
-        let appAllowed = !(focusedBundleID.map { settings.disabledBundleIDs.contains($0) } ?? false)
+        let appAllowed = focusedBundleID.map { settings.permits($0) } ?? true
         let now = ProcessInfo.processInfo.systemUptime
 
         let (cached, lastPassAt, isNewSurface, alreadyRunning, lastActivityAt) = state.withLock { s in
@@ -119,14 +115,17 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
 
         // Read once: an AX round-trip on the awaited predict path, and the log line below must report
         // the very verdict the policy saw — a second read could disagree with it.
-        let focusedSecure = focusedFieldIsSecure()
+        // Our own window is not a secure field, but screen text of it is not read either (own-process AX is main-thread only).
+        // Checked first: focusedFieldIsSecure() reads role and subrole through AX, which must run on the main thread, because an AX read into our own process is only safe there.
+        let ownProcess = Self.suppressForOwnProcess(site: "cadence")
+        let focusedSecure = ownProcess ? false : focusedFieldIsSecure()
 
         // Decide whether to kick a refresh. The decision is pure Core; the clock and the secure-field
         // read are ours.
         let decision = OCRCadencePolicy.decide(OCRCadencePolicy.Input(
             enabled: true,
             appAllowed: appAllowed,
-            focusedFieldIsSecure: focusedSecure,
+            focusedFieldIsSecure: focusedSecure || ownProcess,
             power: powerState.withLock { $0 },
             lastActivityAt: lastActivityAt,
             lastPassAt: lastPassAt,
@@ -140,13 +139,13 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
                 return true
             }
             if claimed {
-                let excluded = settings.excludedBundleIDs
+                let excluded = settings
                 ocrQueue.async { [weak self] in
                     guard let self else { return }
                     Task.detached(priority: .utility) {
                         await self.runPass(
                             surfaceKey: surfaceKey,
-                            excludedBundleIDs: excluded,
+                            settings: excluded,
                             axWindowContext: axWindowContext)
                     }
                 }
@@ -174,8 +173,8 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
     // MARK: - Signals from the App (mirrors the ModelResidency sources)
 
     /// A predict just ran into an editable, gates-passed field — the same "prediction-relevant
-    /// activity" signal `ModelResidencyController` consumes, reused here as the proactive
-    /// gate: no writing, no OCR.
+    /// activity" signal `ModelResidencyController` consumes, reused here as the proactive gate: no
+    /// writing, no OCR.
     func notePredictionActivity() {
         let now = ProcessInfo.processInfo.systemUptime
         state.withLock { $0.lastActivityAt = now }
@@ -237,7 +236,7 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
 
     // MARK: - The pass (off-path)
 
-    private func runPass(surfaceKey: String, excludedBundleIDs: Set<String>, axWindowContext: String?) async {
+    private func runPass(surfaceKey: String, settings: ScreenOCRSettings, axWindowContext: String?) async {
         defer { state.withLock { $0.inFlight = false } }
 
         // EVERY exit stamps the attempt, not just the successful ones (`abandonPass`). A pass that bails
@@ -251,14 +250,14 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
         // Kept as depth even though it has never been observed to fire — the protection that actually
         // holds today is the predict-path dormancy documented at `cachedContext`, and this is what
         // would catch a regression of it.
-        guard !focusedFieldIsSecure() else { return abandonPass() }
+        guard !Self.suppressForOwnProcess(site: "pass"), !focusedFieldIsSecure() else { return abandonPass() }
 
         guard let content = try? await SCShareableContent.excludingDesktopWindows(
             false, onScreenWindowsOnly: true) else { return abandonPass() }
 
         // Pre-capture exclusion (scrub-chain guard (iv)) — these apps' pixels are never captured.
         let excludedApps = content.applications.filter {
-            excludedBundleIDs.contains($0.bundleIdentifier)
+            settings.excludesFromCapture($0.bundleIdentifier)
         }
 
         let focused = focusedWindowIdentity(in: content)
@@ -339,9 +338,13 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
         }
 
         #if DEBUG
-        acLog("[ocr]: pass blocks=%ld windows=%ld ambient=%ld focusedFill=%ld",
+        // The sample is the scrubbed text that reaches the prompt, so a harness scenario can check
+        // what the model would see. Debug builds only.
+        acLog("[ocr]: pass blocks=%ld windows=%ld ambient=%ld focusedFill=%ld ambientSample=\"%@\" fillSample=\"%@\"",
               blocks.count, windows.count,
-              context?.ambient?.count ?? 0, context?.focusedFill?.count ?? 0)
+              context?.ambient?.count ?? 0, context?.focusedFill?.count ?? 0,
+              OCRSampleLine.format(context?.ambient, limit: 1300),
+              OCRSampleLine.format(context?.focusedFill, limit: 200))
         #endif
     }
 
@@ -569,6 +572,11 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
 
     /// The focused window's frame via AX, in global top-left points (AX already uses that space).
     private static func focusedWindowAXRect(pid: pid_t) -> CGRect? {
+        // An AX call into our own process runs on this queue and traps in SwiftUI getters, so our own windows are never read.
+        if pid == ProcessInfo.processInfo.processIdentifier {
+            acLog("[gate]: ocr-own-process site=window-scope")
+            return nil
+        }
         let app = AXUIElementCreateApplication(pid)
         var windowRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &windowRef) == .success,
@@ -612,6 +620,13 @@ final class ScreenOCRContextProvider: @unchecked Sendable {
         if attribute(element, kAXRoleAttribute) == (kAXSecureTextFieldSubrole as String) { return true }
         if let subrole = attribute(element, kAXSubroleAttribute), subrole.contains("Secure") { return true }
         return false
+    }
+
+    /// True while our own window is frontmost; logs `[gate]: ocr-own-process` so the suppression is greppable.
+    private static func suppressForOwnProcess(site: String) -> Bool {
+        guard AXContextProvider.ownProcessIsFrontmost() else { return false }
+        acLog("[gate]: ocr-own-process site=%@", site)
+        return true
     }
 
     private func attribute(_ element: AXUIElement, _ name: String) -> String? {

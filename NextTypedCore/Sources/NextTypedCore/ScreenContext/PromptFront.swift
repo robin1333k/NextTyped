@@ -1,50 +1,47 @@
 import Foundation
 
-/// The **prompt-front assembly** — how the context sources are ordered, capped
-/// and joined in front of the flush prefix. Lifted out of `MLXPredictionEngine` so the ordering and the
-/// disjointness guards are unit-tested rather than living inline in the one layer that can't be.
+/// The **prompt-front assembly** — how the context sources are ordered, capped and joined in front of the
+/// flush prefix. Lifted out of `MLXPredictionEngine` so the ordering and the disjointness guards are
+/// unit-tested rather than living inline in the one layer that can't be.
 ///
 /// Order, furthest-from-prefix first:
 ///
 ///     personalization ␣␣ ocrAmbient ␣␣ clipboard ␣␣ [focusedDoc: windowContext + disjoint ocrFill] ␣␣ replyContext ␣␣ prefix
 ///
-/// The `personalization` slot sits first: the style profile is the least volatile source
-/// (`contextSwitch` cadence) and the lowest direct pull (a *frame* — "your voice" — rather than
-/// next-token content), so it sits outermost. Front-most is explicitly **not** a protected slot: it is
-/// the first thing `PrefixReuse.window` evicts once the encoded prompt outgrows the token window, which
-/// is aligned with need — the profile matters when the typed prefix is short and is redundant once the
-/// user's own writing fills the window in-context.
+/// Front-most is explicitly **not** a protected slot: it is the first thing `PrefixReuse.window` evicts once
+/// the encoded prompt outgrows the token window, which is aligned with need — the profile matters when the
+/// typed prefix is short and is redundant once the user's own writing fills the window in-context.
 ///
-/// The ordering is a claim about **pull**: a base model attends most to what sits nearest the
-/// continuation point, so the highest-value, most-directly-relevant source (the interlocutor's turn)
-/// sits closest to the prefix, and the noisiest/most-ambient source (other windows' pixels)
-/// sits furthest away. The stable front is also the KV-friendly end: ambient context changes rarely, so
-/// `PrefixReuse.window`'s anchored front keeps reuse firing.
+/// The ordering is a claim about **pull**: a base model attends most to what sits nearest the continuation
+/// point, so the highest-value, most-directly-relevant source sits closest to the prefix, and the
+/// noisiest/most-ambient source (other windows' pixels) sits furthest away. The stable front is also the
+/// KV-friendly end: ambient context changes rarely, so `PrefixReuse.window`'s anchored front keeps reuse
+/// firing.
 ///
-/// **Raw, single-encoded, no labels and no system prompt.** The shipping model is a *base* model
-/// : it continues text rather than obeying instructions, so a label like `[Screen]:` would be
-/// echoed into ghosts (the answer-mode class). The positional structure needs no explanation because it
-/// exploits continuation, not instruction-following.
+/// **Raw, single-encoded, no labels and no system prompt.** The shipping model is a *base* model: it
+/// continues text rather than obeying instructions, so a label like `[Screen]:` would be echoed into ghosts
+/// (the answer-mode class). The positional structure needs no explanation because it exploits continuation,
+/// not instruction-following.
 public enum PromptFront {
     /// Per-segment head caps, in **characters**.
     ///
     /// > Important: these are no longer the binding constraint and must not be read as one. Characters
-    /// > cannot see the token window the front actually competes for, which is exactly how the front
-    /// > came to be silently evicted on long documents. The real
-    /// > arbitration is ``PromptFrontBudget``, in tokens, against `windowMax`. What survives here is a
-    /// > **cheap pre-filter**: it bounds how much text is handed to the tokenizer per predict (the
-    /// > encode runs on the latency-critical path), and it keeps the disjointness guard operating on a
-    /// > bounded string. A cap that is generous relative to the token reserve is therefore fine — the
-    /// > token budget trims afterwards, keeping heads.
+    /// > cannot see the token window the front actually competes for, which is exactly how the front >
+    /// came to be silently evicted on long documents. The real > arbitration is ``PromptFrontBudget``,
+    /// in tokens, against `windowMax`. What survives here is a > **cheap pre-filter**: it bounds how
+    /// much text is handed to the tokenizer per predict (the > encode runs on the latency-critical
+    /// path), and it keeps the disjointness guard operating on a > bounded string. A cap that is
+    /// generous relative to the token reserve is therefore fine — the > token budget trims afterwards,
+    /// keeping heads.
     public struct Budgets: Equatable, Sendable {
         public var ocrAmbient: Int
         public var focusedDoc: Int
         public var reply: Int
         /// Clipboard segment cap; equals `ClipboardContextPolicy.headCapChars`.
         public var clipboard: Int
-        /// ~⅓ of `focusedDoc`: deliberately the smallest segment, because voice-priming
-        /// saturates early. Expressed as a share of `windowContext`'s budget so the two content/frame
-        /// budgets stay in proportion. Scaling against the token window (`windowMax`) is
+        /// ~⅓ of `focusedDoc`: deliberately the smallest segment, because voice-priming saturates
+        /// early. Expressed as a share of `windowContext`'s budget so the two content/frame budgets
+        /// stay in proportion. Scaling against the token window (`windowMax`) is
         /// ``PromptFrontBudget``'s job, not this cap's.
         public var personalization: Int
 
@@ -77,13 +74,10 @@ public enum PromptFront {
     /// Exists because the join is no longer purely a string operation. Each segment genuinely is a
     /// *different document* (the user's own past sentences, another window, someone else's chat turn),
     /// and a `"\n\n"` between two documents is, to a **base** model, just a paragraph break inside one
-    /// document — so it happily continues a style exemplar as content. The
-    /// fix is to emit the model's own end-of-text token between segments, which says "the previous
-    /// document ended" in the model's native vocabulary. That is a *token id*, not text, so Core hands
-    /// the engine the segment list and the engine encodes and splices.
-    ///
-    /// This is **not** a system prompt: no instructions, no
-    /// labels, no framing text — only the separator that pre-training already used between documents.
+    /// document — so it happily continues a style exemplar as content. The fix is to emit the model's
+    /// own end-of-text token between segments, which says "the previous document ended" in the model's
+    /// native vocabulary. That is a *token id*, not text, so Core hands the engine the segment list and
+    /// the engine encodes and splices.
     ///
     /// ``prompt`` reproduces the old plain-text join byte-for-byte, and is what the engine falls back to
     /// when the boundary token cannot be resolved from the model's vocabulary.
@@ -109,7 +103,7 @@ public enum PromptFront {
         public let segments: [Segment]
         /// The segment texts alone, in prompt order.
         public var frontSegments: [String] { segments.map(\.text) }
-        /// The flush prefix, exactly as passed in (never modified here).
+        /// The flush prefix, exactly as passed in.
         public let prefix: String
         public let ocrAmbientChars: Int
         public let focusedDocChars: Int
@@ -171,7 +165,7 @@ public enum PromptFront {
     ///   - prefix: the flush (trailing-whitespace-stripped) text before the caret. Never modified.
     ///   - windowContext: AX-harvested focused-window context. Wins the focusedDoc slot.
     ///   - ocrFocusedFill: Tier-1 OCR fill for the focused window, used **only** when `windowContext`
-    ///     is absent — the XOR the design requires. `OCRValueCheck` already guarantees the
+    ///     `OCRValueCheck` already guarantees the
     ///     fill is net-new; this is the structural backstop.
     ///   - ocrAmbient: Tier-2 ambient screen context.
     ///   - replyContext: the interlocutor's most-recent turn.
@@ -192,9 +186,7 @@ public enum PromptFront {
     ) -> Assembly {
         let tail = String(prefix.suffix(overlapProbeChars))
 
-        // The focusedDoc slot. The invariant here is **never feed the same text twice**,
-        // which the value-check already guarantees: `ocrFocusedFill` is only ever
-        // the *net-new* remainder — what AX did not see — or the whole read when AX was blind.
+        // The focusedDoc slot.
         //
         // So the slot composes rather than strictly alternates: AX text first (cheaper, more precise),
         // then the disjoint pixel remainder. A pure `windowContext ?? fill` would make the value-check's

@@ -26,8 +26,8 @@ struct NextTypedApp: App {
 
 /// Routes `nexttyped://settings` to whichever view currently owns `openSettings`. Two hosts
 /// register: the menu-bar label (primary, exists only while the icon is inserted) and a hidden
-/// window the delegate creates at launch (fallback, independent of the icon). A request
-/// with no host yet (cold launch before the label subscribed) is queued and drained on register.
+/// window the delegate creates at launch (fallback, independent of the icon). A request with no
+/// host yet (cold launch before the label subscribed) is queued and drained on register.
 @MainActor
 final class DeepLinkRouter {
     static let shared = DeepLinkRouter()
@@ -64,7 +64,10 @@ struct DeepLinkSettingsOpener: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        Label("NextTyped", systemImage: "text.cursor")
+        // Draws nothing. The host window can end up on screen (a display change moves it), and a
+        // visible label then sat on the desktop as a stray icon.
+        Color.clear
+            .frame(width: 1, height: 1)
             .onAppear { DeepLinkRouter.shared.register(id) { openSettings() } }
             .onDisappear { DeepLinkRouter.shared.unregister(id) }
     }
@@ -79,8 +82,8 @@ private struct MenuBarIconLabel: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        // The icon, plus today's accepted words when the switch is on. The words sit beside
-        // the plain icon; nothing about the icon itself changes with a status.
+        // The icon, plus today's accepted words when the switch is on. The words sit beside the plain
+        // icon; nothing about the icon itself changes with a status.
         HStack(spacing: 4) {
             Image("MenuBarGlyph")   // template image from Assets.xcassets (scripts/make-icon.py)
             if let words = coordinator.menuBarWordsLabel { Text(words) }

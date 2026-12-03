@@ -1,7 +1,7 @@
 import Foundation
 
-/// The **Vision → screen** coordinate transform, lifted into Core because it is
-/// the one piece of the OCR pipeline that is both easy to get silently wrong and trivially testable.
+/// The **Vision → screen** coordinate transform, lifted into Core because it is the one piece of the OCR
+/// pipeline that is both easy to get silently wrong and trivially testable.
 ///
 /// Vision reports each observation's `boundingBox` **normalised (0…1) with a BOTTOM-LEFT origin**,
 /// relative to the image it recognised. Every consumer downstream — window attribution, the menu-bar /

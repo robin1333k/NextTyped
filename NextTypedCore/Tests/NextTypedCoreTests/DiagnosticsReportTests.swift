@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import NextTypedCore
 
@@ -5,7 +6,8 @@ import Testing
 struct DiagnosticsReportTests {
     static func fixed(settings: DiagnosticsReport.Settings = .init(),
                       crash: DiagnosticsReport.LastCrash? = nil,
-                      tally: [DiagnosticsTagTally.Entry] = []) -> DiagnosticsReport {
+                      tally: [DiagnosticsTagTally.Entry] = [],
+                      latency: [LatencySummary] = []) -> DiagnosticsReport {
         DiagnosticsReport(
             exportedAt: "2026-10-29 14:05",
             appVersion: .version("1.0"), appBuild: .version("42"),
@@ -13,7 +15,22 @@ struct DiagnosticsReportTests {
             signing: .developer, accessibility: .granted, screenRecording: .notAsked,
             model: .init(name: .modelName("/Users/someone/Models/Qwen3.5-4B-Base-MLX-6bit"), source: .local,
                          load: .loaded, tier: .flushed, unloadAfterIdle: .automatic),
-            settings: settings, lastCrash: crash, tally: tally)
+            settings: settings, lastCrash: crash, tally: tally, latency: latency)
+    }
+
+    @Test func usageSharesRenderAsWholePercents() {
+        var r = Self.fixed()
+        r.keptSharePercent = 82
+        r.suggestedSharePercent = 14
+        let text = r.render()
+        #expect(text.contains("Kept after 30 s: 82 %"))
+        #expect(text.contains("Share of text from suggestions: 14 %"))
+    }
+
+    @Test func missingUsageSharesRenderAsNotMeasured() {
+        let text = Self.fixed().render()
+        #expect(text.contains("Kept after 30 s: not measured"))
+        #expect(text.contains("Share of text from suggestions: none"))
     }
 
     @Test func rendersTheExpectedText() {
@@ -25,7 +42,9 @@ struct DiagnosticsReportTests {
             .init(event: .other, count: 7),
         ]
         let text = Self.fixed(settings: s, crash: .init(date: "2026-10-27", exceptionType: "EXC_BAD_ACCESS"),
-                              tally: tally).render()
+                              tally: tally,
+                              latency: [LatencySummary(series: LatencySeries(kind: .fullDecode, length: .long),
+                                                       p50: 310, p90: 540, count: 12)]).render()
         let expected = """
         NextTyped diagnostics report, exported 2026-10-29 14:05
 
@@ -70,9 +89,19 @@ struct DiagnosticsReportTests {
         Date: 2026-10-27
         Exception: EXC_BAD_ACCESS
 
+        Usage
+        Kept after 30 s: not measured
+        Share of text from suggestions: none
+
         Status counts
         gate rtl-text 4
         other 7
+
+        Latency (ms, since launch)
+        full-decode.long p50=310 p90=540 n=12
+
+        Lifecycle (last 50 lines)
+        none
 
         This report holds no text you typed and no personalization data.
 
@@ -84,6 +113,29 @@ struct DiagnosticsReportTests {
         let text = Self.fixed().render()
         #expect(text.contains("Last crash\nnone\n"))
         #expect(text.contains("Status counts\nnone\n"))
+        #expect(text.contains("Latency (ms, since launch)\nnone\n"))
+    }
+
+    @Test func lifecycleLinesAreListedOldestFirst() {
+        let t = Date(timeIntervalSince1970: 1_795_000_000)
+        var r = Self.fixed()
+        r.lifecycle = [
+            LifecycleEntry(date: t, pid: 9, event: .launch, detail: .build("42")),
+            LifecycleEntry(date: t.addingTimeInterval(60), pid: 9, event: .signal, detail: .sigterm),
+        ]
+        let expected = "Lifecycle (last 50 lines)\n"
+            + "2026-11-18T11:06:40Z pid=9 event=launch detail=build-42\n"
+            + "2026-11-18T11:07:40Z pid=9 event=signal detail=sigterm\n\n"
+        #expect(r.render().contains(expected))
+    }
+
+    @Test func aTypedWordInTheLifecycleFileNeverReachesTheReport() {
+        let text = "2026-11-18T11:06:40Z pid=9 event=launch detail=build-42\nzqxsentinel42\n"
+            + "2026-11-18T11:06:41Z pid=9 event=quit detail=Zqxsentinel42\n"
+        var r = Self.fixed()
+        r.lifecycle = LifecycleLog.recentEntries(older: "", current: text)
+        #expect(r.lifecycle.count == 1)
+        #expect(!r.render().contains("zqxsentinel42"))
     }
 
     @Test func changedMarkerOnlyOnDeviatingValues() {

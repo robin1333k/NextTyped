@@ -2,26 +2,21 @@ import Foundation
 
 /// **One prediction run**, from the debounce to the painted ghost.
 ///
-/// This is the asynchronous half of the suggestion loop, which the pure reducer left in the shell: the debounce,
-/// the context read, the caret read, both reducer re-entries, the spell check, the inference and the
-/// post-predict activity signal. Four rules govern the order of those steps, and before this module all
-/// four existed only as comments in a 90-line method with no tests.
+/// Four rules govern the order of those steps, and before this module all four existed only as comments
+/// in a 90-line method with no tests.
 ///
-/// **The module executes; the App keeps the slot.** The single cancelable `inFlight` Task is
-/// preserved exactly — what moved is the *body* of the Task, never the slot. So cancellation is inherited
-/// structurally: the App cancels the Task, `Task.isCancelled` between the steps here observes it, and a
-/// test can do the same thing to assert that nothing downstream ran.
+/// So cancellation is inherited structurally: the App cancels the Task, `Task.isCancelled` between the
+/// steps here observes it, and a test can do the same thing to assert that nothing downstream ran.
 ///
 /// **`@MainActor`** because the reducer it drives is a synchronous `mutating struct` the coordinator
-/// holds; a non-isolated module could not touch it across `await` boundaries. That is free in Core (no
-/// AppKit) and inherits the reducer's "pure, synchronous, on main" property.
+/// holds; a non-isolated module could not touch it across `await` boundaries.
 ///
 /// **Generic over the caret** — see `CaretReadout`. The value read at the top of the run is the value
 /// handed to the paint at the bottom, untouched.
 ///
-/// What this module does **not** own, and should not grow: which suggestion to show (the reducer's job),
-/// how long the debounce is (`SuggestionSession.debounceMs(for:)`, arriving as a parameter), and whether
-/// the surface may produce a context at all (`ContextAssembling`).
+/// What this module does **not** own, and should not grow: which suggestion to show, how long the
+/// debounce is (`SuggestionSession.debounceMs(for:)`, arriving as a parameter), and whether the surface
+/// may produce a context at all (`ContextAssembling`).
 @MainActor
 public struct PredictRun<Caret> {
     private let wait: any PredictWaiting
@@ -35,7 +30,6 @@ public struct PredictRun<Caret> {
     private let now: () -> Date
 
     /// - Parameter now: the clock the activity signal's elapsed-ms field is measured with. Injected so a
-    ///   test is not timing the machine it runs on; the *reducer* stays time-free, and the run
     ///   is where time was always allowed to live.
     ///
     ///   One knowing divergence from the App lives here: `runPredict` reads the clock and builds the
@@ -76,9 +70,9 @@ public struct PredictRun<Caret> {
         await wait.wait(milliseconds: debounceMs)
         if Task.isCancelled { return }
 
-        // One call, one complete context, or the typed reason there is none (
-        // `ContextAssembler`). A **cancelled** assembly answers nil, which is not a rejection: the
-        // check below is what keeps the two apart.
+        // One call, one complete context, or the typed reason there is none (`ContextAssembler`).
+        // A **cancelled** assembly answers nil, which is not a rejection: the check below is what
+        // keeps the two apart.
         let outcome = await self.context.assembledContext()
         if Task.isCancelled { return }
         // `nil` is a cancelled assembly (checked above), so a run never continues on it.
@@ -107,10 +101,8 @@ public struct PredictRun<Caret> {
         // Phase 1 — gates + redundancy, in the reducer.
         let phase1 = reducer.handle(.contextReady(context, caret: readout?.facts, trigger: trigger, rejection: rejection))
 
-        // `.runInference` is plucked out because it continues on THIS Task (it is the one effect the
-        // interpreter cannot execute standalone, so the case stays with this one named
-        // consumer). Everything else is handed back as a batch, so the effect list's order guarantee
-        // still holds here.
+        // `.runInference` is plucked out because it continues on THIS Task. Everything else is handed
+        // back as a batch, so the effect list's order guarantee still holds here.
         var inference: (TypingContext, Bool, Bool)?
         var settled: [Effect] = []
         for effect in phase1 {
@@ -129,31 +121,30 @@ public struct PredictRun<Caret> {
         let correction = spell.correction
         if Task.isCancelled { return }
 
-        // A suspected typo withholds the continuation like a gate does: no predict, no
-        // activity signal, and the correction, if any, resolves through the one presentation path.
-        // Only a run that wanted a continuation gets here with a typo; the correction-only run
-        // below already refuses the model.
+        // A suspected typo withholds the continuation like a gate does: no predict, no activity
+        // signal, and the correction, if any, resolves through the one presentation path. Only a
+        // run that wanted a continuation gets here with a typo; the correction-only run below
+        // already refuses the model.
         if spell.isTypoSuspected, wantsContinuation {
             reducer.execute(reducer.handle(.typoSuspected(correction)), caret: readout?.caret)
             return
         }
 
-        // A continuation gate refused: the spell check above still ran, the model
-        // does not. Re-enter with an empty suggestion so the correction resolves through the one
-        // presentation path — and fire NO activity signal, because no predict happened: nothing here
-        // should keep the model warm or refresh the OCR cadence. That skip is the
-        // whole reason the cold-start gates could stop refusing corrections without restarting the idle
-        // clock, so it is asserted, not commented.
+        // A continuation gate refused: the spell check above still ran, the model does not. Re-enter
+        // with an empty suggestion so the correction resolves through the one presentation path — and
+        // fire NO activity signal, because no predict happened: nothing here should keep the model warm
+        // or refresh the OCR cadence. That skip is the whole reason the cold-start gates could stop
+        // refusing corrections without restarting the idle clock, so it is asserted, not commented.
         guard wantsContinuation else {
             reducer.execute(reducer.handle(.predictionArrived(Suggestion(text: ""), correction)),
                             caret: readout?.caret)
             return
         }
 
-        // First-paint streaming: the engine may hand out the first words while it decodes on.
-        // They reach the reducer on THIS Task, before the full decode, so a cancellation in between
-        // drops both, and effects still execute in list order. `async let` keeps the decode a child of
-        // this Task, so the App's cancel reaches it structurally.
+        // First-paint streaming: the engine may hand out the first words while it decodes on. They
+        // reach the reducer on THIS Task, before the full decode, so a cancellation in between drops
+        // both, and effects still execute in list order. `async let` keeps the decode a child of this
+        // Task, so the App's cancel reaches it structurally.
         let started = now()
         let (firstWords, sink) = AsyncStream.makeStream(of: Suggestion.self, bufferingPolicy: .bufferingNewest(1))
         let engine = self.engine
@@ -162,23 +153,34 @@ public struct PredictRun<Caret> {
             return (try? await engine.predict(for: ctx, firstWords: { sink.yield($0) })) ?? Suggestion(text: "")
         }()
         var paintedEarly = false
+        var firstPaintMs: Double?
+        var firstGhostMs: Double?
         for await early in firstWords {
             if Task.isCancelled { break }
+            let arrivedMs = now().timeIntervalSince(started) * 1000
+            if firstPaintMs == nil { firstPaintMs = arrivedMs }
             let effects = reducer.handle(.firstWordsArrived(early, correction))
-            if effects.contains(where: { if case .present = $0 { return true }; return false }) { paintedEarly = true }
+            if effects.contains(where: { if case .present = $0 { return true }; return false }) {
+                paintedEarly = true
+                if firstGhostMs == nil { firstGhostMs = arrivedMs }
+            }
             reducer.execute(effects, caret: readout?.caret)
         }
         let suggestion = await decoded
         if Task.isCancelled { return }
 
-        // A real predict ran into an editable, gates-passed field: the one post-predict signal (model
-        // residency + OCR cadence + the DEBUG harness counters), which the App fans out.
+        // A real predict ran into an editable, gates-passed field: the one post-predict signal, which
+        // the App fans out.
+        let elapsedMs = now().timeIntervalSince(started) * 1000
+        if firstGhostMs == nil, !suggestion.text.isEmpty { firstGhostMs = elapsedMs }
         activity.recordPredict(PredictActivity(
             app: ctx.bundleID,
             suggestionText: suggestion.text,
-            elapsedMs: now().timeIntervalSince(started) * 1000,
+            elapsedMs: elapsedMs,
             trigger: trigger,
-            prefixLength: ctx.textBeforeCaret.count
+            prefixLength: ctx.textBeforeCaret.count,
+            firstPaintMs: firstPaintMs,
+            firstGhostMs: firstGhostMs
         ))
         // Once an early ghost was painted, the user may have taken a word off it (Tab, or typing
         // along) and its echo redrew the ghost at the new caret. The caret this run read is then one

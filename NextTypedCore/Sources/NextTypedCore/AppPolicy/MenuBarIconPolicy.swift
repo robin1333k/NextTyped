@@ -4,8 +4,8 @@
 /// that offers the fix: Accessibility is missing (the loop cannot start) and the model load has failed
 /// (the menu's "Retry model download"). While either holds, the icon shows whatever the user chose.
 ///
-/// A blocking host notice is an input, without a badge. A setup hint or the why-no-ghost line is **not**. Those notices live in the open menu only,
-/// so they neither add a badge nor bring a hidden icon back.
+/// A blocking host notice is an input, without a badge. A setup hint or the why-no-ghost line is **not**.
+/// Those notices live in the open menu only, so they neither add a badge nor bring a hidden icon back.
 public enum MenuBarIconPolicy {
     /// Why a hidden icon is shown anyway. Its raw value is the `reason=` text of the `[menubar]` log line.
     public enum AttentionReason: String, Sendable, Equatable {

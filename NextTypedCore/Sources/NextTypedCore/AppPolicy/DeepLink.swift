@@ -23,6 +23,7 @@ public enum DeepLinkRejection: String, Error, Equatable, Sendable {
 
 /// Parses `nexttyped://settings` and `nexttyped://settings/<pane>`. Pure.
 public enum DeepLink {
+    /// The only scheme the app registers and answers.
     public static let scheme = "nexttyped"
 
     public static func parse(_ url: URL) -> Result<DeepLinkCommand, DeepLinkRejection> {

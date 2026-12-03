@@ -9,9 +9,8 @@ import Testing
 
     // MARK: Helpers
 
-    /// A plain multi-line editor context (no field descriptor → FieldSizeGate allows; caret at end of a
-    /// word-boundary so the proactive caret gate allows; two words in the sentence so the
-    /// running-thought gate allows — arm 1, which applies to every trigger).
+    /// A plain multi-line editor context (no field descriptor → FieldSizeGate allows, caret at end of a
+    /// word-boundary so the proactive caret gate allows, which applies to every trigger).
     private func endOfTextContext(before: String = "hello world ", windowContext: String? = nil) -> TypingContext {
         TypingContext(textBeforeCaret: before, textAfterCaret: "", windowContext: windowContext, bundleID: "com.test")
     }
@@ -27,7 +26,7 @@ import Testing
     @Test func tabWhileShowingSuppressesInsertsAndKeepsRemainder() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(effects == [.insert(" world")])
         #expect(s.currentPresentation == .continuation(" how"))
@@ -35,7 +34,7 @@ import Testing
 
     @Test func tabWithNothingShowingPassesThrough() {
         var s = SuggestionSession()
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .passThrough)
         #expect(effects.isEmpty)
     }
@@ -43,7 +42,7 @@ import Testing
     @Test func optionTabWhileShowingAcceptsWholeContinuation() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        let (decision, effects) = s.interceptKey(.acceptAll)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.acceptAll)
         #expect(decision == .suppress)
         // Accept-all always empties the buffer → hide immediately after the insert.
         #expect(effects == [.insert(" world how"), .present(.none)])
@@ -53,24 +52,24 @@ import Testing
     @Test func tabAcceptingTheLastWordHidesImmediatelyAndStillRefillsOnEcho() {
         var s = SuggestionSession()
         showContinuation(" world", in: &s)           // single-word ghost → Tab empties the buffer
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         // The just-accepted word would otherwise stay painted over the host's own inserted text until
         // the refill lands ~150–500 ms later (harness scenario `exhaustion-refill-real`).
         #expect(effects == [.insert(" world"), .present(.none)])
         #expect(s.currentPresentation == .none)
         // `echoPending` survives the hide: the echo still schedules the refill at the new caret.
-        #expect(s.handle(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
     }
 
     @Test func tabWithWordsRemainingDoesNotHide() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(effects == [.insert(" world")])       // no `.present(.none)` — unchanged
         #expect(s.currentPresentation == .continuation(" how"))
-        #expect(s.handle(.hostEcho) == [.present(.continuation(" how"))])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation(" how"))])
     }
 
     @Test func correctionTakesTabPrecedenceOverContinuation() {
@@ -78,7 +77,7 @@ import Testing
         let fix = Correction(original: "teh", replacement: "the", charactersBackFromCaret: 3)
         _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
         _ = s.handle(.predictionArrived(Suggestion(text: " world"), fix))
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(effects == [.replace(charactersBack: 3, with: "the")])
         // After the correction is applied, the continuation remains for the next Tab.
@@ -88,7 +87,7 @@ import Testing
     @Test func escapeClearsAndPassesThroughToHost() {
         var s = SuggestionSession()
         showContinuation(" world", in: &s)
-        let (decision, effects) = s.interceptKey(.escape)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.escape)
         #expect(decision == .passThrough)            // Esc still reaches the host
         #expect(effects == [.cancelInFlight, .present(.none)])
         #expect(s.currentPresentation == .none)
@@ -96,7 +95,7 @@ import Testing
 
     @Test func escapeWithNothingShowingStillClearsAndMutesProactiveRegen() {
         var s = SuggestionSession()
-        let (decision, effects) = s.interceptKey(.escape)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.escape)
         #expect(decision == .passThrough)
         #expect(effects == [.cancelInFlight, .present(.none)])
         // The mute holds: a following caret move is HELD (no regenerate) until the user types.
@@ -106,7 +105,7 @@ import Testing
 
     @Test func typingLiftsTheEscMute() {
         var s = SuggestionSession()
-        _ = s.interceptKey(.escape)                  // mute proactive regen
+        _ = s.interceptKeyIgnoringLanding(.escape)                  // mute proactive regen
         _ = s.handle(.typed("a"))                    // writing again lifts the mute
         let moveEffects = s.handle(.caretMove)
         #expect(moveEffects.contains(.schedulePredict(trigger: .caretMoved, debounceMs: 150)))
@@ -129,8 +128,8 @@ import Testing
             return s.handle(.predictionArrived(Suggestion(text: "."), nil))   // punctuation-only → junk
         }()
         // The caret sits after a space, so the boundary-lead join records its verdict on the way past
-        //  — and the value gate still drops the ghost. Order matters: the
-        // join shapes, the gate at `setContinuation` decides whether anything is shown.
+        // — and the value gate still drops the ghost. Order matters: the join shapes, the gate at
+        // `setContinuation` decides whether anything is shown.
         #expect(effects == [.logGate("boundary-lead consumes-space"), .present(.none)])
         #expect(s.currentPresentation == .none)
     }
@@ -153,7 +152,7 @@ import Testing
         #expect(s.handle(.setCompletionLength(.short))
             == [.present(.continuation(" one two three"))])
         // Tab still peels from the full buffer, so the window slides as before.
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" one")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" one")]))
         #expect(s.currentPresentation == .continuation(" two three four"))
     }
 
@@ -165,18 +164,17 @@ import Testing
         #expect(s.currentPresentation == .continuation(" one two three four five six"))
     }
 
-    /// Narrowing can uncover a punctuation-only head (the window is what is judged). That is a teardown,
-    /// so it goes through the `clearPresentation()` chokepoint rather than painting nothing behind a
-    /// still-armed echo.
+    /// Narrowing can uncover a punctuation-only head. That is a teardown, so it goes through the
+    /// `clearPresentation()` chokepoint rather than painting nothing behind a still-armed echo.
     @Test func narrowingOntoAJunkHeadHidesTheGhost() {
         var s = SuggestionSession()
-        showContinuation(" ( ) [ really", in: &s)
+        showContinuation(" ( ) [ ] really", in: &s)
         #expect(s.handle(.setCompletionLength(.short)) == [.present(.none)])
         #expect(s.currentPresentation == .none)
-        #expect(s.interceptKey(.tab) == (.passThrough, []))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.passThrough, []))
     }
 
-    // MARK: Word-only length step
+    // MARK: Word-only length step (CT-83)
 
     private func wordSession(prefix: String) -> SuggestionSession {
         var s = SuggestionSession()
@@ -191,7 +189,7 @@ import Testing
         let effects = s.handle(.predictionArrived(Suggestion(text: "lp with the project"), nil))
         #expect(effects == [.present(.continuation("lp"))])
         // Tab and option-Tab insert the same text.
-        #expect(s.interceptKey(.acceptAll).1 == [.insert("lp"), .present(.none)])
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll).1 == [.insert("lp"), .present(.none)])
     }
 
     @Test func theWordStepShowsNothingAtAWordBoundaryAndLogsTheGate() {
@@ -235,7 +233,7 @@ import Testing
         #expect(effects == [.cancelInFlight])
         #expect(s.currentPresentation == .continuation("world"))
         // Echo was armed: the host's own insert re-renders in place.
-        #expect(s.handle(.hostEcho) == [.present(.continuation("world"))])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation("world"))])
     }
 
     @Test func typedExhaustingTheGhostArmsEchoForRefill() {
@@ -243,12 +241,11 @@ import Testing
         showContinuation(" a", in: &s)
         let effects = s.handle(.typed(" a"))         // consumes the whole single-word ghost
         // Exhaustion must HIDE immediately: the host's own character now sits where the last ghost
-        // glyph was painted, and the refill is ~150 ms away. (Harness scenario boundary-refill caught a
-        // lone trailing "s" visible over `reducer=none`.)
+        // glyph was painted, and the refill is ~150 ms away.
         #expect(effects == [.cancelInFlight, .present(.none)])
         #expect(s.currentPresentation == .none)
         // Echo fires the refill of the NEXT suggestion at the new caret.
-        #expect(s.handle(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
     }
 
     @Test func typedDivergingHidesAndReinfers() {
@@ -271,13 +268,49 @@ import Testing
         _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
         _ = s.handle(.predictionArrived(Suggestion(text: " world"), fix))
         let effects = s.handle(.typed(" "))          // a correction owns the ghost → notApplicable
-        #expect(effects == [.schedulePredict(trigger: .typing, debounceMs: 80)])
-        #expect(s.currentPresentation == .correction(fix))   // the word is closed, the fix still targets it
+        let shifted = Correction(original: "teh", replacement: "the", charactersBackFromCaret: 4, typedAfter: " ")
+        #expect(effects == [.logGate("correction-shifted back=4"),
+                            .present(.correction(shifted)),
+                            .schedulePredict(trigger: .typing, debounceMs: 80)])
+        // The word is closed, the fix still targets it, from the caret after the typed space.
+        #expect(s.currentPresentation == .correction(shifted))
     }
 
-    /// `shor→show` shown while the user is still typing `short`. The word grew, so a `Tab` now
-    /// would replace the wrong characters; the stale correction goes at the keystroke, not at the
-    /// next predict.
+    /// The failure of the boundary case: `becuase`, a space, `Tab` must replace the word and keep the space.
+    @Test func tabAfterATypedBoundaryReplacesTheOriginalWordAndKeepsTheBoundary() {
+        var s = SuggestionSession()
+        let fix = Correction(original: "becuase", replacement: "because", charactersBackFromCaret: 7)
+        _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        _ = s.handle(.predictionArrived(Suggestion(text: ""), fix))
+        _ = s.handle(.typed(" "))
+        let effects = s.interceptKeyIgnoringLanding(.tab).1
+        #expect(effects.contains(.replace(charactersBack: 8, with: "because ")))
+    }
+
+    @Test func tabAfterTwoTypedBoundariesCountsBothAndKeepsThem() {
+        var s = SuggestionSession()
+        let fix = Correction(original: "becuase", replacement: "because", charactersBackFromCaret: 7)
+        _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        _ = s.handle(.predictionArrived(Suggestion(text: ""), fix))
+        _ = s.handle(.typed(" "))
+        _ = s.handle(.typed(","))
+        let effects = s.interceptKeyIgnoringLanding(.tab).1
+        #expect(effects.contains(.replace(charactersBack: 9, with: "because ")) == false)
+        #expect(effects.contains(.replace(charactersBack: 9, with: "because ,")))
+    }
+
+    @Test func tabAfterAnEmojiShortcodeAndASpaceReplacesTheShortcodeOnly() {
+        var s = SuggestionSession()
+        let fix = Correction(original: ":sm", replacement: "\u{1F604}", charactersBackFromCaret: 3)
+        _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        _ = s.handle(.predictionArrived(Suggestion(text: ""), fix))
+        _ = s.handle(.typed(" "))
+        let effects = s.interceptKeyIgnoringLanding(.tab).1
+        #expect(effects.contains(.replace(charactersBack: 4, with: "\u{1F604} ")))
+    }
+
+    /// The word grew, so a `Tab` now would replace the wrong characters; the stale correction goes
+    /// at the keystroke, not at the next predict.
     @Test func aLetterTypedUnderACorrectionClearsTheStaleCorrection() {
         var s = SuggestionSession()
         let fix = Correction(original: "shor", replacement: "show", charactersBackFromCaret: 4)
@@ -289,62 +322,89 @@ import Testing
         #expect(s.currentPresentation == .none)
     }
 
+    /// A letter after a shifted boundary starts a new word: the shifted correction is stale, no `Tab` replace.
+    @Test func aLetterTypedAfterAShiftedBoundaryClearsTheCorrection() {
+        var s = SuggestionSession()
+        let fix = Correction(original: "becuase", replacement: "because", charactersBackFromCaret: 7)
+        _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        _ = s.handle(.predictionArrived(Suggestion(text: ""), fix))
+        _ = s.handle(.typed(" "))
+        let effects = s.handle(.typed("I"))
+        #expect(effects.contains(.logGate("correction-stale")))
+        #expect(s.currentPresentation == .none)
+        let tab = s.interceptKeyIgnoringLanding(.tab).1
+        #expect(!tab.contains { if case .replace = $0 { return true } else { return false } })
+    }
+
+    /// Dismiss after a shift hides the correction and writes nothing to the host.
+    @Test func dismissAfterAShiftedBoundaryHidesTheCorrectionAndReplacesNothing() {
+        var s = SuggestionSession()
+        let fix = Correction(original: "becuase", replacement: "because", charactersBackFromCaret: 7)
+        _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        _ = s.handle(.predictionArrived(Suggestion(text: ""), fix))
+        _ = s.handle(.typed(" "))
+        let effects = s.interceptKeyIgnoringLanding(.escape).1
+        #expect(effects.contains(.present(.none)))
+        #expect(!effects.contains { if case .replace = $0 { return true } else { return false } })
+        #expect(s.currentPresentation == .none)
+    }
+
     // MARK: Echo (the former postInsertRenderPending invariant, now enforced)
 
     @Test func hostEchoWithoutAPendingInsertIsANoop() {
         var s = SuggestionSession()
         showContinuation(" world", in: &s)           // echoPending stays false (predictionArrived doesn't arm it)
-        #expect(s.handle(.hostEcho).isEmpty)
+        #expect(s.handleIgnoringLanding(.hostEcho).isEmpty)
     }
 
     @Test func hostEchoAfterTabRepaintsTheRemainingGhost() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        _ = s.interceptKey(.tab)                     // arms echo, continuation → " how"
-        #expect(s.handle(.hostEcho) == [.present(.continuation(" how"))])
+        _ = s.interceptKeyIgnoringLanding(.tab)                     // arms echo, continuation → " how"
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation(" how"))])
         // Echo is one-shot: a second one without a new insert is a no-op.
-        #expect(s.handle(.hostEcho).isEmpty)
+        #expect(s.handleIgnoringLanding(.hostEcho).isEmpty)
     }
 
     @Test func echoPendingIsDroppedOnCaretMoveTeardown() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        _ = s.interceptKey(.tab)                      // arm echo
+        _ = s.interceptKeyIgnoringLanding(.tab)                      // arm echo
         _ = s.handle(.caretMove)                      // teardown
-        #expect(s.handle(.hostEcho).isEmpty)          // stale echo dropped
+        #expect(s.handleIgnoringLanding(.hostEcho).isEmpty)          // stale echo dropped
     }
 
     @Test func echoPendingIsDroppedOnFocusChangeTeardown() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        _ = s.interceptKey(.tab)
+        _ = s.interceptKeyIgnoringLanding(.tab)
         _ = s.handle(.focusChanged)
-        #expect(s.handle(.hostEcho).isEmpty)
+        #expect(s.handleIgnoringLanding(.hostEcho).isEmpty)
     }
 
     @Test func echoPendingIsDroppedOnEscapeTeardown() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        _ = s.interceptKey(.tab)
-        _ = s.interceptKey(.escape)
-        #expect(s.handle(.hostEcho).isEmpty)
+        _ = s.interceptKeyIgnoringLanding(.tab)
+        _ = s.interceptKeyIgnoringLanding(.escape)
+        #expect(s.handleIgnoringLanding(.hostEcho).isEmpty)
     }
 
     @Test func echoPendingIsDroppedOnPauseTeardown() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        _ = s.interceptKey(.tab)
+        _ = s.interceptKeyIgnoringLanding(.tab)
         _ = s.handle(.setPaused(true))
-        _ = s.handle(.setPaused(false))               // resume so.hostEcho isn't swallowed by the pause guard
-        #expect(s.handle(.hostEcho).isEmpty)
+        _ = s.handle(.setPaused(false))               // resume so .hostEcho isn't swallowed by the pause guard
+        #expect(s.handleIgnoringLanding(.hostEcho).isEmpty)
     }
 
     @Test func echoPendingIsDroppedWhenTypingDiverges() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        _ = s.interceptKey(.tab)                      // arm echo (continuation → " how")
+        _ = s.interceptKeyIgnoringLanding(.tab)                      // arm echo (continuation → " how")
         _ = s.handle(.typed("z"))                     // diverges → clearPresentation drops echo
-        #expect(s.handle(.hostEcho).isEmpty)
+        #expect(s.handleIgnoringLanding(.hostEcho).isEmpty)
     }
 
     // MARK: Gate order / short-circuit (.contextReady)
@@ -357,9 +417,7 @@ import Testing
         #expect(s.currentPresentation == .none)
     }
 
-    /// It suppresses the CONTINUATION and nothing else: the spell check still
-    /// runs, honouring the rule that "AXTextField stays eligible so corrections still flow". The
-    /// `wantsContinuation: false` effect is what makes this distinguishable from a suppressed
+    /// The `wantsContinuation: false` effect is what makes this distinguishable from a suppressed
     /// correction — as an absence the two are the same empty effect list.
     @Test func contextReadyFieldSizeGateSuppressesTheContinuationButNotTheCorrection() {
         var s = SuggestionSession()
@@ -371,8 +429,8 @@ import Testing
                             .runInference(searchField, wantsCorrection: true, wantsContinuation: false)])
     }
 
-    /// Corrections are typing-driven, so a caret move has nothing to ask the spell checker
-    /// for — the gate stays a plain teardown there, byte-identical to before the split.
+    /// Corrections are typing-driven, so a caret move has nothing to ask the spell checker for — the
+    /// gate stays a plain teardown there, byte-identical to before the split.
     @Test func contextReadyFieldSizeGateOnACaretMoveAsksForNothing() {
         var s = SuggestionSession()
         let searchField = TypingContext(
@@ -505,9 +563,9 @@ import Testing
     }
 
     // Every field that reaches the prompt must break redundancy; a field that only feeds a gate must
-    // not. One case per field, so the next context source added to the
-    // prompt meets a failing test rather than a silent omission — which is how `replyContext` and
-    // `ocrContext` came to be missing after the same rule had already been applied twice by hand.
+    // not. One case per field, so the next context source added to the prompt meets a failing test
+    // rather than a silent omission — which is how `replyContext` and `ocrContext` came to be missing
+    // after the same rule had already been applied twice by hand.
 
     /// Cache a suggestion against `first`, then present `second` on a caret move and report whether the
     /// session re-inferred (`true`) or replayed the cache (`false`).
@@ -521,8 +579,8 @@ import Testing
 
     @Test func changedReplyContextReInfersInsteadOfRestoring() {
         // The interlocutor answers while the compose box is untouched, then the user clicks back in.
-        // The prompt now carries a different reply segment, so the cached suggestion — which
-        // was computed against the PREVIOUS turn — must not be replayed.
+        // The prompt now carries a different reply segment, so the cached suggestion — which was
+        // computed against the PREVIOUS turn — must not be replayed.
         var withReply = endOfTextContext()
         withReply.replyContext = "Claude's most recent turn."
         #expect(reInfers(from: endOfTextContext(), to: withReply))
@@ -639,15 +697,15 @@ import Testing
         #expect(s.handle(.pointer).isEmpty)
         #expect(s.handle(.focusChanged).isEmpty)
         #expect(s.handle(.screenshotShortcut).isEmpty)
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .passThrough)
         #expect(effects.isEmpty)
     }
 
     /// Resuming is an explicit act and must produce a visible result — the asymmetry against pausing
-    /// (which visibly removes the ghost) is what made this read as broken.
-    /// Deliberately bypasses the Esc mute the caret-move path honours: pressing the hotkey IS the
-    /// statement of intent, and every gate still applies downstream of the scheduled predict.
+    /// (which visibly removes the ghost) is what made this read as broken. Deliberately bypasses the
+    /// Esc mute the caret-move path honours: pressing the hotkey IS the statement of intent, and
+    /// every gate still applies downstream of the scheduled predict.
     @Test func unpausingRegeneratesAtTheCaret() {
         var s = SuggestionSession()
         _ = s.handle(.setPaused(true))
@@ -657,7 +715,7 @@ import Testing
     @Test func unpausingRegeneratesEvenAfterAnEscMute() {
         var s = SuggestionSession()
         showContinuation(" world", in: &s)
-        _ = s.interceptKey(.escape)                    // mutes proactive regen for caret moves
+        _ = s.interceptKeyIgnoringLanding(.escape)                    // mutes proactive regen for caret moves
         _ = s.handle(.setPaused(true))
         #expect(s.handle(.setPaused(false)) == [.schedulePredict(trigger: .caretMoved, debounceMs: 150)])
     }
@@ -708,7 +766,7 @@ import Testing
         var s = SuggestionSession()
         showContinuation(" world", in: &s)
         _ = s.handle(.screenshotShortcut)              // arm
-        let (decision, effects) = s.interceptKey(.escape)   // Esc = cancel the crosshair, not the ghost
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.escape)   // Esc = cancel the crosshair, not the ghost
         #expect(decision == .passThrough)
         #expect(effects.isEmpty)                        // no clear, no mute
         #expect(s.currentPresentation == .continuation(" world"))
@@ -721,7 +779,7 @@ import Testing
         var s = SuggestionSession()
         showContinuation(" world", in: &s)
         _ = s.handle(.screenshotShortcut)              // arm
-        _ = s.interceptKey(.escape)                     // swallowed by the arm window — must not mute
+        _ = s.interceptKeyIgnoringLanding(.escape)                     // swallowed by the arm window — must not mute
         _ = s.handle(.screenshotDisarmExpired)
         // Not muted: a caret move still hides + schedules the regenerate predict.
         let effects = s.handle(.caretMove)
@@ -733,7 +791,7 @@ import Testing
         showContinuation(" world", in: &s)
         _ = s.handle(.screenshotShortcut)
         _ = s.handle(.screenshotDisarmExpired)          // window over → Esc is a normal dismiss again
-        let (decision, effects) = s.interceptKey(.escape)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.escape)
         #expect(decision == .passThrough)
         #expect(effects == [.cancelInFlight, .present(.none)])
         #expect(s.currentPresentation == .none)
@@ -776,7 +834,7 @@ import Testing
     @Test func terminalBridgeAcceptJoinsToTheSuffix() {
         var s = SuggestionSession(fimEnabled: true)
         showBridge(" schnell", suffix: "über den Zaun.", in: &s)
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         // Without the join this would insert " schnell" flush against "über" → "schnellüber".
         #expect(effects == [.insert(" schnell "), .present(.none)])
@@ -785,31 +843,31 @@ import Testing
     @Test func interiorBridgeAcceptInsertsExactlyThePeeledWord() {
         var s = SuggestionSession(fimEnabled: true)
         showBridge(" springt schnell", suffix: "über den Zaun.", in: &s)
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(effects == [.insert(" springt")])          // the remainder still carries its own gap
         // …and the accept that empties the buffer is the one that joins.
-        #expect(s.interceptKey(.tab).1 == [.insert(" schnell "), .present(.none)])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" schnell "), .present(.none)])
     }
 
     @Test func acceptAllOnABridgeJoinsToTheSuffix() {
         var s = SuggestionSession(fimEnabled: true)
         showBridge(" springt schnell", suffix: "über den Zaun.", in: &s)
-        #expect(s.interceptKey(.acceptAll).1 == [.insert(" springt schnell "), .present(.none)])
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll).1 == [.insert(" springt schnell "), .present(.none)])
     }
 
     @Test func terminalAcceptIsByteIdenticalWithFIMOff() {
         // The shipping default: the same mid-text shape must insert exactly the peeled word.
         var s = SuggestionSession()
         showBridge(" schnell", suffix: "über den Zaun.", in: &s)
-        #expect(s.interceptKey(.tab).1 == [.insert(" schnell"), .present(.none)])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" schnell"), .present(.none)])
     }
 
     @Test func terminalForwardAcceptIsUnaffectedEvenWithFIMOn() {
         // End-of-text caret → `FIMSite.route` answers `.forward`, so no separator is appended.
         var s = SuggestionSession(fimEnabled: true)
         showContinuation(" world", in: &s)
-        #expect(s.interceptKey(.tab).1 == [.insert(" world"), .present(.none)])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" world"), .present(.none)])
     }
 
     // MARK: The selection gate
@@ -840,10 +898,8 @@ import Testing
         #expect(effects == [.logGate("selection len=3"), .present(.none)])
     }
 
-    /// The reasoned exception: the other two cold-start gates let the spell fix
-    /// through, this one does not — over a selection the corrected word is about to be replaced along
-    /// with everything else. Pinned so a later "make the gates consistent" pass has to argue with a
-    /// failing test rather than a comment.
+    /// Pinned so a later "make the gates consistent" pass has to argue with a failing test rather than
+    /// a comment.
     @Test func theSelectionGateSuppressesTheCorrectionToo() {
         var s = SuggestionSession()
         var selected = endOfTextContext(before: "Vershen")
@@ -914,8 +970,8 @@ import Testing
         var s = SuggestionSession()
         let afterHeading = endOfTextContext(before: "Alles war gut.\n\nTest 4 (Lena):\n")
         let effects = s.handleReady(.contextReady(afterHeading, caret: CaretFacts(hasTextToRight: false), trigger: .typing))
-        // Continuation only — the word before the caret is the line's FIRST word,
-        // the position where a suppressed spell check can never be recovered from.
+        // Continuation only — the word before the caret is the line's FIRST word, the position where a
+        // suppressed spell check can never be recovered from.
         #expect(effects == [.logGate("running-thought absent"), .present(.none),
                             .runInference(afterHeading, wantsCorrection: true, wantsContinuation: false)])
     }
@@ -982,6 +1038,30 @@ import Testing
                 == [.present(.continuation(" 2024"))])
     }
 
+    @Test func unbalancedBracketIsCutAndLogged() {
+        var s = SuggestionSession()
+        let note = TypingContext(textBeforeCaret: "Wir melden uns", textAfterCaret: "", bundleID: "com.test")
+        _ = s.handle(.contextReady(note, caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        let effects = s.handle(.predictionArrived(Suggestion(text: " bald (siehe Anhang"), nil))
+        #expect(effects == [.logGate("ghost-unbalanced cut=14"), .present(.continuation(" bald"))])
+    }
+
+    @Test func balancedBracketLogsNoToken() {
+        var s = SuggestionSession()
+        let note = TypingContext(textBeforeCaret: "Wir melden uns", textAfterCaret: "", bundleID: "com.test")
+        _ = s.handle(.contextReady(note, caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        #expect(s.handle(.predictionArrived(Suggestion(text: " bald (siehe Anhang)"), nil))
+                == [.present(.continuation(" bald (siehe Anhang)"))])
+    }
+
+    @Test func unseenEmailIsDroppedAndLoggedWithKindOnly() {
+        var s = SuggestionSession()
+        let note = TypingContext(textBeforeCaret: "Schreib an", textAfterCaret: "", bundleID: "com.test")
+        _ = s.handle(.contextReady(note, caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        let effects = s.handle(.predictionArrived(Suggestion(text: " anna@example.com"), nil))
+        #expect(effects == [.logGate("ghost-contact-shape kind=email len=17"), .present(.none)])
+    }
+
     /// Structure before content: arm 2 has already emptied the text, so the more expensive n-gram
     /// comparison never runs and only one token is logged.
     @Test func theAbandonedGhostIsNotAlsoCopyChecked() {
@@ -991,10 +1071,7 @@ import Testing
         #expect(effects.count == 2)
     }
 
-    /// The arm-2 refusal is logged on the DECISION, not on its effect. A decode
-    /// that arrives already empty — the boundary-lead suppression can empty the same decode
-    /// arm 2 flags — is the cheapest case to hit, so a count conditioned on the text moving biases the
-    /// first measurement anyone takes in the reassuring direction.
+    /// The arm-2 refusal is logged on the DECISION, not on its effect.
     @Test func anAlreadyEmptyDecodeStillLogsTheArm2Refusal() {
         var s = SuggestionSession()
         _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
@@ -1009,9 +1086,9 @@ import Testing
         #expect(s.handle(.predictionArrived(Suggestion(text: ""), nil)) == [.present(.none)])
     }
 
-    /// The cached copy tells the truth about what the model did. Gating
-    /// changes the TEXT; it does not retroactively change whether the decode carried a structural
-    /// break, and the flag crosses the engine→Core boundary precisely so a later reader can count it.
+    /// The cached copy tells the truth about what the model did. Gating changes the TEXT; it does not
+    /// retroactively change whether the decode carried a structural break, and the flag crosses the
+    /// engine→Core boundary precisely so a later reader can count it.
     @Test func theCachedSuggestionCarriesTheAbandonsFlag() {
         var s = SuggestionSession()
         _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
@@ -1126,14 +1203,14 @@ import Testing
                                    trigger: .typing))
         _ = s.handle(.predictionArrived(Suggestion(text: ". Es wird kalt"), nil))
 
-        let (decision, first) = s.interceptKey(.tab)
+        let (decision, first) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(first == [.replace(charactersBack: 1, with: ".")])
 
         // …and only the first. The remainder is an ordinary insert-only continuation again, so the
         // second accept must NOT eat the space the first one just re-established.
         #expect(s.currentPresentation == .continuation(" Es wird kalt"))
-        let (_, second) = s.interceptKey(.tab)
+        let (_, second) = s.interceptKeyIgnoringLanding(.tab)
         #expect(second == [.insert(" Es")])
     }
 
@@ -1143,7 +1220,7 @@ import Testing
         _ = s.handle(.contextReady(whitespaceCaretContext(), caret: CaretFacts(hasTextToRight: false),
                                    trigger: .typing))
         _ = s.handle(.predictionArrived(Suggestion(text: ". Es wird kalt"), nil))
-        let (_, effects) = s.interceptKey(.acceptAll)
+        let (_, effects) = s.interceptKeyIgnoringLanding(.acceptAll)
         #expect(effects == [.replace(charactersBack: 1, with: ". Es wird kalt"), .present(.none)])
     }
 
@@ -1157,12 +1234,10 @@ import Testing
         _ = s.handle(.predictionArrived(Suggestion(text: ". Es wird kalt"), nil))
         #expect(s.handle(.typed(".")) == [.cancelInFlight])
         #expect(s.currentPresentation == .continuation(" Es wird kalt"))
-        let (_, effects) = s.interceptKey(.tab)
+        let (_, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(effects == [.insert(" Es")])
     }
 
-    /// The verdict must survive into the redundancy cache, or a no-op caret move replays a ghost that
-    /// looks identical and accepts differently.
     @Test func theRedundancyReplayKeepsTheConsumeFlag() {
         var s = SuggestionSession()
         let ctx = whitespaceCaretContext()
@@ -1171,11 +1246,10 @@ import Testing
         #expect(s.lastSuggestion?.consumesPrecedingSpace == true)
 
         _ = s.handle(.contextReady(ctx, caret: CaretFacts(hasTextToRight: false), trigger: .caretMoved))
-        let (_, effects) = s.interceptKey(.tab)
+        let (_, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(effects == [.replace(charactersBack: 1, with: ".")])
     }
 
-    /// The flush-caret case the boundary-lead rule exists to enable stays byte-identical — no flag, no replace.
     @Test func aBoundaryLeadAtAFlushCaretIsUnchanged() {
         var s = SuggestionSession()
         let flush = TypingContext(textBeforeCaret: "Es war ein kalter Winter", textAfterCaret: "",
@@ -1183,7 +1257,7 @@ import Testing
         _ = s.handle(.contextReady(flush, caret: CaretFacts(hasTextToRight: false), trigger: .typing))
         let effects = s.handle(.predictionArrived(Suggestion(text: ". Es wird kalt"), nil))
         #expect(effects == [.present(.continuation(". Es wird kalt"))])
-        let (_, accept) = s.interceptKey(.tab)
+        let (_, accept) = s.interceptKeyIgnoringLanding(.tab)
         #expect(accept == [.insert(".")])
     }
 
@@ -1207,8 +1281,8 @@ import Testing
     @Test func exhaustingTheBufferRefillsOnTheAcceptRefillTrigger() {
         var s = SuggestionSession()
         showContinuation(" world", in: &s)
-        _ = s.interceptKey(.tab)
-        #expect(s.handle(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
+        _ = s.interceptKeyIgnoringLanding(.tab)
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
     }
 
     @Test func theAcceptRefillShowsAGluedContinuationAtTheWordItJustInserted() {
@@ -1220,8 +1294,8 @@ import Testing
     }
 
     /// …while staying a caret move in every other respect: no spell-check is asked for (corrections are
-    /// typing-driven), the mid-text arm still suppresses, and the debounce is the caret-settle
-    /// one. Byte-identical to the old `.caretMoved` refill.
+    /// typing-driven), the mid-text arm still suppresses, and the debounce is the caret-settle one.
+    /// Byte-identical to the old `.caretMoved` refill.
     @Test func theAcceptRefillIsACaretMoveInEveryOtherRespect() {
         var s = SuggestionSession()
         let effects = s.handleReady(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false),
@@ -1347,7 +1421,7 @@ import Testing
     @Test func forceActivateIsNotSwallowedByTheEscMute() {
         var s = SuggestionSession()
         showContinuation(" world how", in: &s)
-        _ = s.interceptKey(.escape)
+        _ = s.interceptKeyIgnoringLanding(.escape)
         #expect(s.handle(.caretMove) == [.cancelInFlight, .present(.none)])   // muted: no predict
         #expect(s.handle(.forceActivate) == [.schedulePredict(trigger: .forceActivate, debounceMs: 0)])
     }
@@ -1481,7 +1555,7 @@ import Testing
 
     @Test func tabOnAnUnsettledGhostPassesThroughAndRegeneratesLikeACaretMove() {
         var s = unsettledGhost(" world how")
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .passThrough)
         #expect(effects == [.logGate("tab-grace"), .cancelInFlight, .present(.none),
                             .schedulePredict(trigger: .caretMoved, debounceMs: 150)])
@@ -1490,7 +1564,7 @@ import Testing
 
     @Test func optionTabOnAnUnsettledGhostPassesThroughToo() {
         var s = unsettledGhost(" world how")
-        let (decision, effects) = s.interceptKey(.acceptAll)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.acceptAll)
         #expect(decision == .passThrough)
         #expect(effects.first == .logGate("tab-grace"))
         #expect(s.currentPresentation == .none)
@@ -1499,7 +1573,7 @@ import Testing
     @Test func tabAfterTheSettledEventAcceptsAWord() {
         var s = unsettledGhost(" world how")
         #expect(s.handle(.ghostSettled(generation: 1)).isEmpty)
-        let (decision, effects) = s.interceptKey(.tab)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(effects == [.insert(" world")])
     }
@@ -1512,7 +1586,7 @@ import Testing
         let effects = s.handle(.predictionArrived(Suggestion(text: " again there"), nil))
         #expect(effects == [.present(.continuation(" again there")), .scheduleSettle(generation: 2)])
         _ = s.handle(.ghostSettled(generation: 1))   // the first ghost's timer, fired late
-        let (decision, _) = s.interceptKey(.tab)
+        let (decision, _) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .passThrough)
     }
 
@@ -1531,15 +1605,15 @@ import Testing
         _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
         let effects = s.handle(.predictionArrived(Suggestion(text: ""), fix))
         #expect(effects == [.present(.correction(fix)), .scheduleSettle(generation: 1)])
-        #expect(s.interceptKey(.tab).0 == .passThrough)
+        #expect(s.interceptKeyIgnoringLanding(.tab).0 == .passThrough)
     }
 
     @Test func theShrunkGhostAfterAnAcceptTakesTabAtOnce() {
         var s = unsettledGhost(" world how are")
         _ = s.handle(.ghostSettled(generation: 1))
-        _ = s.interceptKey(.tab)
-        #expect(s.handle(.hostEcho) == [.present(.continuation(" how are"))])   // no settle request
-        let (decision, effects) = s.interceptKey(.tab)
+        _ = s.interceptKeyIgnoringLanding(.tab)
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation(" how are"))])   // no settle request
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(effects == [.insert(" how")])
     }
@@ -1547,8 +1621,8 @@ import Testing
     @Test func theTypeAlongGhostTakesTabAtOnce() {
         var s = unsettledGhost(" world how")
         #expect(s.handle(.typed(" ")) == [.cancelInFlight])
-        #expect(s.handle(.hostEcho) == [.present(.continuation("world how"))])   // no settle request
-        let (decision, effects) = s.interceptKey(.tab)
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation("world how"))])   // no settle request
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(effects == [.insert("world")])
     }
@@ -1558,7 +1632,7 @@ import Testing
         _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .acceptRefill))
         let effects = s.handle(.predictionArrived(Suggestion(text: " world how"), nil))
         #expect(effects == [.present(.continuation(" world how"))])
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" world")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" world")]))
     }
 
     /// The refill after a type-along EXHAUSTION appears under the user's own keystrokes, so a `Tab` meant
@@ -1566,25 +1640,25 @@ import Testing
     @Test func theRefillAfterATypeAlongExhaustionStartsUnsettled() {
         var s = unsettledGhost(" world")
         #expect(s.handle(.typed(" world")) == [.cancelInFlight, .present(.none)])
-        #expect(s.handle(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
         _ = s.handle(.contextReady(endOfTextContext(before: "hello world world"),
                                    caret: CaretFacts(hasTextToRight: false), trigger: .acceptRefill))
         let effects = s.handle(.predictionArrived(Suggestion(text: " how are"), nil))
         #expect(effects == [.present(.continuation(" how are")), .scheduleSettle(generation: 2)])
-        #expect(s.interceptKey(.tab).0 == .passThrough)
+        #expect(s.interceptKeyIgnoringLanding(.tab).0 == .passThrough)
     }
 
     /// The control: the refill after a `Tab`-accept exhaustion follows OUR insert and stays settled.
     @Test func theRefillAfterATabAcceptExhaustionTakesTabAtOnce() {
         var s = unsettledGhost(" world")
         _ = s.handle(.ghostSettled(generation: 1))
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" world"), .present(.none)]))
-        #expect(s.handle(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" world"), .present(.none)]))
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
         _ = s.handle(.contextReady(endOfTextContext(before: "hello world world"),
                                    caret: CaretFacts(hasTextToRight: false), trigger: .acceptRefill))
         let effects = s.handle(.predictionArrived(Suggestion(text: " how are"), nil))
         #expect(effects == [.present(.continuation(" how are"))])
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" how")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" how")]))
     }
 
     @Test func aRedundancyReplayOfASettledGhostTakesTabAtOnce() {
@@ -1596,7 +1670,7 @@ import Testing
         _ = s.handle(.caretMove)
         let replay = s.handle(.contextReady(context, caret: CaretFacts(hasTextToRight: false), trigger: .caretMoved))
         #expect(replay == [.surfaceVerdict(.on), .present(.continuation(" world how"))])
-        #expect(s.interceptKey(.tab).0 == .suppress)
+        #expect(s.interceptKeyIgnoringLanding(.tab).0 == .suppress)
     }
 
     @Test func aRedundancyReplayOfAnUnsettledGhostStartsANewGrace() {
@@ -1608,13 +1682,13 @@ import Testing
         let replay = s.handle(.contextReady(context, caret: CaretFacts(hasTextToRight: false), trigger: .caretMoved))
         #expect(replay == [.surfaceVerdict(.on), .present(.continuation(" world how")), .scheduleSettle(generation: 2)])
         _ = s.handle(.ghostSettled(generation: 1))
-        #expect(s.interceptKey(.tab).0 == .passThrough)
+        #expect(s.interceptKeyIgnoringLanding(.tab).0 == .passThrough)
     }
 
     @Test func aCompletionLengthReWindowTakesTabAtOnce() {
         var s = unsettledGhost(" one two three four five six")
         #expect(s.handle(.setCompletionLength(.short)) == [.present(.continuation(" one two three"))])
-        #expect(s.interceptKey(.tab).0 == .suppress)
+        #expect(s.interceptKeyIgnoringLanding(.tab).0 == .suppress)
     }
 
     @Test func withTheGraceOffEveryGhostIsSettledAtOnce() {
@@ -1622,12 +1696,12 @@ import Testing
         _ = s.handle(.contextReady(endOfTextContext(), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
         let effects = s.handle(.predictionArrived(Suggestion(text: " world how"), nil))
         #expect(effects == [.present(.continuation(" world how"))])
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" world")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" world")]))
     }
 
     @Test func escapeOnAnUnsettledGhostIsUnchanged() {
         var s = unsettledGhost(" world")
-        let (decision, effects) = s.interceptKey(.escape)
+        let (decision, effects) = s.interceptKeyIgnoringLanding(.escape)
         #expect(decision == .passThrough)
         #expect(effects == [.cancelInFlight, .present(.none)])
     }
@@ -1643,7 +1717,7 @@ import Testing
         let effects = s.handleReady(.contextReady(colonContext("Super :daumen"), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
         #expect(effects.contains(.present(.correction(Correction(original: ":daumen", replacement: "👍", charactersBackFromCaret: 7)))))
         #expect(!effects.contains { if case .runInference = $0 { return true } else { return false } })
-        let (decision, accept) = s.interceptKey(.tab)
+        let (decision, accept) = s.interceptKeyIgnoringLanding(.tab)
         #expect(decision == .suppress)
         #expect(accept == [.replace(charactersBack: 7, with: "👍")])
     }
@@ -1659,6 +1733,45 @@ import Testing
             let again = s.handleReady(.contextReady(colonContext(typed), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
             #expect(!again.contains(.logGate("emoji-no-match")))
         }
+    }
+
+    private func isInference(_ e: Effect) -> Bool {
+        if case .runInference = e { return true } else { return false }
+    }
+
+    @Test func withTheEmojiSwitchOffAColonFragmentGoesToTheNormalPathAndLogsOnce() {
+        var s = SuggestionSession()
+        _ = s.handle(.setEmojiSuggestions(false))
+        let first = s.handleReady(.contextReady(colonContext("Super :daumen"), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        #expect(first.filter { $0 == .logGate("emoji-off") }.count == 1)
+        #expect(first.contains(where: isInference))
+        #expect(!first.contains { if case .present(.correction) = $0 { return true } else { return false } })
+        // The same request growing by a letter does not log again.
+        let grown = s.handleReady(.contextReady(colonContext("Super :daumens"), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        #expect(!grown.contains(.logGate("emoji-off")))
+    }
+
+    @Test func withTheEmojiSwitchOffANonMatchingFragmentIsNotSuppressed() {
+        var s = SuggestionSession()
+        _ = s.handle(.setEmojiSuggestions(false))
+        let effects = s.handleReady(.contextReady(colonContext("hello world :qqxzv"), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        #expect(!effects.contains(.logGate("emoji-no-match")))
+        #expect(effects.contains(where: isInference))
+    }
+
+    @Test func withTheEmojiSwitchOffTextWithoutAFragmentLogsNothing() {
+        var s = SuggestionSession()
+        _ = s.handle(.setEmojiSuggestions(false))
+        let effects = s.handleReady(.contextReady(colonContext("Das ist das Fazit: "), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        #expect(!effects.contains(.logGate("emoji-off")))
+    }
+
+    @Test func turningTheEmojiSwitchBackOnOffersTheEmojiAgain() {
+        var s = SuggestionSession()
+        _ = s.handle(.setEmojiSuggestions(false))
+        _ = s.handle(.setEmojiSuggestions(true))
+        let effects = s.handleReady(.contextReady(colonContext("Super :daumen"), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        #expect(effects.contains(.present(.correction(Correction(original: ":daumen", replacement: "👍", charactersBackFromCaret: 7)))))
     }
 
     @Test func fazitColonNeverTouchesTheEmojiPath() {
@@ -1688,22 +1801,22 @@ import Testing
         var s = SuggestionSession()
         _ = s.handle(.setTrailingPunctuation(.neither))
         showContinuation(" kalt.", in: &s)
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" kalt")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" kalt")]))
         // The ghost does not blink out: the period is the remainder.
         #expect(s.currentPresentation == .continuation("."))
-        #expect(s.handle(.hostEcho) == [.present(.continuation("."))])
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert("."), .present(.none)]))
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation("."))])
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert("."), .present(.none)]))
     }
 
     @Test func neitherHoldsBackAMidBufferCommaOnAWordPeel() {
         var s = SuggestionSession()
         _ = s.handle(.setTrailingPunctuation(.neither))
         showContinuation(" wird es kalt, und", in: &s)
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" wird")]))
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" es")]))
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" kalt")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" wird")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" es")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" kalt")]))
         #expect(s.currentPresentation == .continuation(", und"))
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(",")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(",")]))
         #expect(s.currentPresentation == .continuation(" und"))
     }
 
@@ -1711,35 +1824,35 @@ import Testing
         var s = SuggestionSession()
         _ = s.handle(.setTrailingPunctuation(.neither))
         showContinuation(" wird es kalt.", in: &s)
-        #expect(s.interceptKey(.acceptAll) == (.suppress, [.insert(" wird es kalt")]))
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert(" wird es kalt")]))
         #expect(s.currentPresentation == .continuation("."))
-        #expect(s.interceptKey(.acceptAll) == (.suppress, [.insert("."), .present(.none)]))
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert("."), .present(.none)]))
     }
 
     @Test func fullAcceptOnlyHoldsBackOnTabButNotOnAcceptAll() {
         var s = SuggestionSession()
         _ = s.handle(.setTrailingPunctuation(.fullAcceptOnly))
         showContinuation(" kalt.", in: &s)
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" kalt")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" kalt")]))
         #expect(s.currentPresentation == .continuation("."))
         var t = SuggestionSession()
         _ = t.handle(.setTrailingPunctuation(.fullAcceptOnly))
         showContinuation(" wird kalt.", in: &t)
-        #expect(t.interceptKey(.acceptAll) == (.suppress, [.insert(" wird kalt."), .present(.none)]))
+        #expect(t.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert(" wird kalt."), .present(.none)]))
     }
 
     @Test func bothShortcutsInsertsPunctuationWithTheWord() {
         var s = SuggestionSession()
         _ = s.handle(.setTrailingPunctuation(.bothShortcuts))
         showContinuation(" kalt. Es", in: &s)
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert(" kalt.")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert(" kalt.")]))
     }
 
     @Test func aHeldBackPeriodSurvivesAWindowChange() {
         var s = SuggestionSession()
         _ = s.handle(.setTrailingPunctuation(.neither))
         showContinuation(" kalt.", in: &s)
-        _ = s.interceptKey(.tab)
+        _ = s.interceptKeyIgnoringLanding(.tab)
         #expect(s.handle(.setCompletionLength(.short)) == [.present(.continuation("."))])
         #expect(s.currentPresentation == .continuation("."))
     }
@@ -1766,42 +1879,42 @@ import Testing
         var s = wordSession(prefix: "Heute ist es ka", trailing: .neither)
         #expect(s.handle(.predictionArrived(Suggestion(text: "lt. Morgen wird es warm"), nil))
                 == [.present(.continuation("lt."))])
-        #expect(s.interceptKey(.acceptAll) == (.suppress, [.insert("lt")]))
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert("lt")]))
         #expect(s.currentPresentation == .continuation("."))
-        #expect(s.interceptKey(.acceptAll) == (.suppress, [.insert("."), .present(.none)]))
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert("."), .present(.none)]))
     }
 
     @Test func neitherAtTheWordStepInsertsAShownPartWithoutPunctuationWhole() {
         var s = wordSession(prefix: "Thank you for your hel", trailing: .neither)
         _ = s.handle(.predictionArrived(Suggestion(text: "lp with the project."), nil))
         #expect(s.currentPresentation == .continuation("lp"))
-        #expect(s.interceptKey(.acceptAll) == (.suppress, [.insert("lp"), .present(.none)]))
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert("lp"), .present(.none)]))
     }
 
     @Test func neitherAtTheWordStepHoldsBackOnTabAndTheNextTabInsertsIt() {
         var s = wordSession(prefix: "Heute ist es ka", trailing: .neither)
         _ = s.handle(.predictionArrived(Suggestion(text: "lt. Morgen wird es warm"), nil))
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert("lt")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert("lt")]))
         #expect(s.currentPresentation == .continuation("."))
-        #expect(s.handle(.hostEcho) == [.present(.continuation("."))])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation("."))])
         // The next word is not shown at the word step, so nothing follows the period.
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert("."), .present(.none)]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert("."), .present(.none)]))
     }
 
     @Test func fullAcceptOnlyAtTheWordStepHoldsBackOnTabButNotOnAcceptAll() {
         var s = wordSession(prefix: "Heute ist es ka", trailing: .fullAcceptOnly)
         _ = s.handle(.predictionArrived(Suggestion(text: "lt. Morgen wird es warm"), nil))
-        #expect(s.interceptKey(.tab) == (.suppress, [.insert("lt")]))
+        #expect(s.interceptKeyIgnoringLanding(.tab) == (.suppress, [.insert("lt")]))
         #expect(s.currentPresentation == .continuation("."))
         var t = wordSession(prefix: "Heute ist es ka", trailing: .fullAcceptOnly)
         _ = t.handle(.predictionArrived(Suggestion(text: "lt. Morgen wird es warm"), nil))
-        #expect(t.interceptKey(.acceptAll) == (.suppress, [.insert("lt."), .present(.none)]))
+        #expect(t.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert("lt."), .present(.none)]))
     }
 
     @Test func bothShortcutsAtTheWordStepInsertsTheShownPartWithItsPeriod() {
         var s = wordSession(prefix: "Heute ist es ka", trailing: .bothShortcuts)
         _ = s.handle(.predictionArrived(Suggestion(text: "lt. Morgen wird es warm"), nil))
-        #expect(s.interceptKey(.acceptAll) == (.suppress, [.insert("lt."), .present(.none)]))
+        #expect(s.interceptKeyIgnoringLanding(.acceptAll) == (.suppress, [.insert("lt."), .present(.none)]))
     }
 
     @Test func changingThePickerWhileShowingChangesNothingOnScreen() {
@@ -1825,9 +1938,72 @@ import Testing
         _ = s.handle(.contextReady(ctx("I write \(c?.original ?? "x")"), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
         return s.handle(.predictionArrived(Suggestion(text: continuation), c))
     }
+    /// A real refusal: the user types a space past the correction, and the next prediction (whose spell
+    /// check reads an empty word after the space) no longer offers it.
     private func refuse(_ s: inout SuggestionSession, _ c: Correction) -> [Effect] {
         _ = arrive(&s, c)
-        return s.handle(.typed(" "))
+        let typed = s.handle(.typed(" "))
+        _ = s.handle(.contextReady(ctx("I write \(c.original) "), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        return typed + s.handle(.predictionArrived(Suggestion(text: ""), nil))
+    }
+
+    @Test func aMechanicalFixLeavesNoRefusalMemoryAndGoesStaleOnTheNextKeystroke() {
+        var s = SuggestionSession()
+        let c = Correction(original: "the the ", replacement: "the ", charactersBackFromCaret: 8,
+                           kind: .mechanical(rule: .repeatedWord))
+        for _ in 0..<4 {
+            _ = s.handle(.contextReady(ctx("go to the the "), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+            _ = s.handle(.predictionArrived(Suggestion(text: ""), c))
+            #expect(s.currentPresentation == .correction(c))
+            let effects = s.handle(.typed(" "))
+            #expect(effects.contains(.logGate("correction-stale")))
+            #expect(!effects.contains(.logGate("spell-ignore-armed")))
+            #expect(s.currentPresentation == .none)
+        }
+    }
+
+    private func capitalFix(_ rule: MechanicalFixRuleID) -> Correction {
+        Correction(original: "how ", replacement: "How ", charactersBackFromCaret: 4, kind: .mechanical(rule: rule))
+    }
+    private func showAndTypePast(_ s: inout SuggestionSession, _ c: Correction) -> [Effect] {
+        _ = s.handle(.contextReady(ctx("Hello. how "), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        let shown = s.handle(.predictionArrived(Suggestion(text: ""), c))
+        return shown + s.handle(.typed("a"))
+    }
+
+    @Test func threeRefusalsOfACapitalRuleSwitchItOffForTheSession() {
+        var s = SuggestionSession()
+        let c = capitalFix(.sentenceCapital)
+        _ = showAndTypePast(&s, c); _ = showAndTypePast(&s, c)
+        let third = showAndTypePast(&s, c)
+        #expect(third.contains(.logGate("mechanical-fix-ignored rule=sentence-capital")))
+        let fourth = showAndTypePast(&s, c)
+        #expect(fourth.contains(.logGate("mechanical-fix-ignored rule=sentence-capital")))
+        #expect(!fourth.contains(.logGate("correction-stale")))   // never shown, so nothing to go stale
+    }
+
+    @Test func acceptingACapitalFixWithTabCountsNoRefusal() {
+        var s = SuggestionSession()
+        let c = capitalFix(.sentenceCapital)
+        for _ in 0..<4 {
+            _ = s.handle(.contextReady(ctx("Hello. how "), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+            _ = s.handle(.predictionArrived(Suggestion(text: ""), c))
+            let (decision, effects) = s.interceptKey(.tab)
+            #expect(decision != .passThrough)
+            #expect(!effects.contains(.logGate("mechanical-fix-ignored rule=sentence-capital")))
+        }
+        _ = s.handle(.contextReady(ctx("Hello. how "), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        _ = s.handle(.predictionArrived(Suggestion(text: ""), c))
+        #expect(s.currentPresentation == .correction(c))
+    }
+
+    @Test func refusingOneCapitalRuleLeavesTheOtherAlone() {
+        var s = SuggestionSession()
+        for _ in 0..<3 { _ = showAndTypePast(&s, capitalFix(.sentenceCapital)) }
+        _ = s.handle(.contextReady(ctx("Hello. i "), caret: CaretFacts(hasTextToRight: false), trigger: .typing))
+        let c = Correction(original: "i ", replacement: "I ", charactersBackFromCaret: 2, kind: .mechanical(rule: .loneI))
+        _ = s.handle(.predictionArrived(Suggestion(text: ""), c))
+        #expect(s.currentPresentation == .correction(c))
     }
 
     @Test func threeRefusalsArmThenTheFourthCorrectionIsDropped() {
@@ -1838,6 +2014,57 @@ import Testing
         let effects = arrive(&s, c)
         #expect(effects.contains(.logGate("spell-ignored")))
         #expect(s.currentPresentation == .none)
+    }
+
+    @Test func thirdRefusalAsksTheAppToKeepTheWordLowercased() {
+        var s = SuggestionSession()
+        let c = fix("Becuase", "Because")
+        _ = refuse(&s, c); _ = refuse(&s, c)
+        #expect(refuse(&s, c).contains(.persistKeptAsWritten("becuase")))
+    }
+
+    @Test func noPersistEffectBeforeTheThirdRefusalOrAfterIt() {
+        var s = SuggestionSession()
+        let c = fix("becuase", "because")
+        var persists = 0
+        for _ in 0..<5 {
+            persists += refuse(&s, c).filter { $0 == .persistKeptAsWritten("becuase") }.count
+        }
+        #expect(persists == 1)
+    }
+
+    @Test func aSeededWordIsIgnoredWithoutAnyRefusalThisLaunch() {
+        var s = SuggestionSession()
+        _ = s.handle(.keptAsWrittenLoaded(["becuase"]))
+        let effects = arrive(&s, fix("becuase", "because"))
+        #expect(effects.contains(.logGate("spell-ignored")))
+        #expect(s.currentPresentation == .none)
+    }
+
+    @Test func seedingWhilePausedStillLands() {
+        var s = SuggestionSession()
+        _ = s.handle(.setPaused(true))
+        _ = s.handle(.keptAsWrittenLoaded(["becuase"]))
+        #expect(s.spellRefusals.isIgnored("becuase"))
+    }
+
+    @Test func clearingTheKeptWordsShowsTheCorrectionAgain() {
+        var s = SuggestionSession()
+        let c = fix("becuase", "because")
+        for _ in 0..<3 { _ = refuse(&s, c) }
+        _ = s.handle(.keptAsWrittenCleared)
+        _ = arrive(&s, c)
+        #expect(s.currentPresentation == .correction(c))
+    }
+
+    @Test func removingOneKeptWordLeavesAMemoryOnlyIgnoredWord() {
+        var s = SuggestionSession()
+        let c = fix("qwen", "queen")
+        for _ in 0..<3 { _ = refuse(&s, c) }
+        _ = s.handle(.keptAsWrittenLoaded(["colour"]))
+        _ = s.handle(.keptWordRemoved("colour"))
+        #expect(s.spellRefusals.isIgnored("qwen"))
+        #expect(!s.spellRefusals.isIgnored("colour"))
     }
 
     @Test func twoRefusalsStillShowTheCorrection() {
@@ -1871,8 +2098,8 @@ import Testing
         var s = SuggestionSession()
         let c = fix("becuase", "because")
         for _ in 0..<3 {
-            _ = arrive(&s, c); _ = s.interceptKey(.tab); _ = s.handle(.typed(" "))
-            _ = arrive(&s, c); _ = s.interceptKey(.escape); _ = s.handle(.typed(" "))
+            _ = arrive(&s, c); _ = s.interceptKeyIgnoringLanding(.tab); _ = s.handle(.typed(" "))
+            _ = arrive(&s, c); _ = s.interceptKeyIgnoringLanding(.escape); _ = s.handle(.typed(" "))
         }
         #expect(s.spellRefusals.isIgnored("becuase") == false)
     }
@@ -1911,8 +2138,8 @@ import Testing
 }
 
 extension SuggestionSession {
-    /// `handle` for a `.contextReady` event, without the leading `.surfaceVerdict` effect, for
-    /// the tests whose subject is the gate effects. `SurfaceVerdictTests` asserts the verdict itself.
+    /// `handle` for a `.contextReady` event, without the leading `.surfaceVerdict` effect, for the tests
+    /// whose subject is the gate effects. `SurfaceVerdictTests` asserts the verdict itself.
     mutating func handleReady(_ event: Event) -> [Effect] {
         handle(event).filter { if case .surfaceVerdict = $0 { return false } else { return true } }
     }

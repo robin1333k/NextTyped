@@ -7,9 +7,9 @@ public enum SmartAdvanceResult: Equatable, Sendable {
     case invalidated
 }
 
-/// Pure logic for the "smart-advance" optimization:
-/// if the user types text that matches the current ghost suggestion, trim the
-/// suggestion instead of re-inferring — near-zero cost, no flicker.
+/// Pure logic for the "smart-advance" optimization: if the user types text that
+/// matches the current ghost suggestion, trim the suggestion instead of
+/// re-inferring — near-zero cost, no flicker.
 public enum SmartAdvance {
     public static func apply(typed: String, to suggestion: Suggestion) -> SmartAdvanceResult {
         guard !typed.isEmpty else { return .advanced(remaining: suggestion) }

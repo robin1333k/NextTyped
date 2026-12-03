@@ -1,12 +1,7 @@
 import Testing
 @testable import NextTypedCore
 
-/// The inline-vs-bubble routing for a continuation ghost. Pins the base rules plus the
-/// bubble-on-wrap rule for the Electron marker path: a continuation that
-/// would wrap on the marker path routes to the bubble ONLY once the caret is near the right edge (the
-/// relaxed `roomForMeaningfulInline` threshold — a meaningful leading chunk no longer fits), while a
-/// partial-fit stays inline; the text-below rule keeps the STRICT `fitsInline` threshold; CFRange
-/// surfaces keep inline-wrap unchanged.
+/// The inline-vs-bubble routing for a continuation ghost.
 @Suite struct ContinuationRoutingTests {
     // MARK: bubble when host text is to the right (any surface)
 
@@ -17,7 +12,7 @@ import Testing
                                               roomForMeaningfulInline: true) == .bubble)
     }
 
-    // MARK: bubble-on-wrap on the marker path — RELAXED threshold (the Electron tuning)
+    // MARK: bubble-on-wrap on the marker path — RELAXED threshold
 
     @Test func markerPathNearRightEdgeBubbles() {
         // Caret so close to the right edge that not even a meaningful chunk fits → bubble.

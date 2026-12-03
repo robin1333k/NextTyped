@@ -1,13 +1,12 @@
 import Foundation
 import NextTypedCore
 
-/// `UserDefaults`-backed preferences, exposed to the loop as an
-/// `AppEnablementPolicy`. Persists ONLY preferences —
-/// never typed text (the privacy spine).
-/// `@unchecked Sendable`: the class holds no mutable state of its own — every read goes straight to
-/// `UserDefaults`, which is documented as thread-safe but isn't annotated `Sendable`. That is what lets
-/// the screen-OCR provider read the live settings from its own background queue rather than caching a
-/// copy that could go stale behind a Settings change.
+/// `UserDefaults`-backed preferences, exposed to the loop as an `AppEnablementPolicy`. Persists ONLY
+/// preferences — never typed text (the privacy spine). `@unchecked Sendable`: the class holds no
+/// mutable state of its own — every read goes straight to `UserDefaults`, which is documented as
+/// thread-safe but isn't annotated `Sendable`. That is what lets the screen-OCR provider read the live
+/// settings from its own background queue rather than caching a copy that could go stale behind a
+/// Settings change.
 final class AppSettingsStore: @unchecked Sendable {
     private let defaults: UserDefaults
 
@@ -20,27 +19,78 @@ final class AppSettingsStore: @unchecked Sendable {
         static let globallyEnabled = "globallyEnabled"
         static let overrides = "appOverrides"
         static let screenOCREnabled = "screenOCREnabled"
+        static let hostAppearanceMatchingEnabled = "hostAppearanceMatchingEnabled"
         static let personalizationEnabled = "personalizationEnabled"
         static let learningDisabled = "personalizationLearningDisabledBundleIDs"
         static let midTextCompletionEnabled = "midTextCompletionEnabled"
         static let completionLength = "completionLength"
+        static let appCompletionLengths = "appCompletionLengths"
+        static let paintDelayMs = "paintDelayMs"
         static let spellingVariant = "spellingVariant"
+        static let ghostContrast = "ghostContrast"
+        static let bubbleTextScale = "bubbleTextScale"
         static let trailingPunctuation = "trailingPunctuation"
         static let interceptBindings = "interceptBindings"
         static let escBehaviour = "escBehaviour"
         static let showMenuBarIcon = "showMenuBarIcon"
         static let appDefaultMode = "appDefaultMode"
         static let siteRules = "siteRules"
+        static let blockedWords = "blockedWords"
         static let disabledLanguages = "disabledLanguages"
+        static let writingLanguages = "writingLanguages"
+        static let appLanguagePins = "appLanguagePins"
+        static let dismissedHintBundleIDs = "dismissedHintBundleIDs"
+        static let appPresentationPreferences = "appPresentationPreferences"
         static let modelUnloadAfterIdle = "modelUnloadAfterIdle"
         static let modelChoice = "modelChoice"
         static let spellingFixesEnabled = "spellingFixesEnabled"
+        static let emojiSuggestionsEnabled = "emojiSuggestionsEnabled"
+        static let confusableFixEnabled = "confusableFixEnabled"
+        static let completeWithinWords = "completeWithinWords"
+        static let codeSpanGateEnabled = "codeSpanGateEnabled"
+        static let caseHabitEnabled = "caseHabitEnabled"
         static let windowContextEnabled = "windowContextEnabled"
         static let replyContextEnabled = "replyContextEnabled"
         static let clipboardContextEnabled = "clipboardContextEnabled"
         static let showWordCountInMenuBar = "showWordCountInMenuBar"
         static let batterySuggestOnlyOnDemand = "batterySuggestOnlyOnDemand"
         static let batteryShorterCompletions = "batteryShorterCompletions"
+        static let askOnlyModeEnabled = "askOnlyModeEnabled"
+        static let acceptChainBrakeEnabled = "acceptChainBrakeEnabled"
+    }
+
+    // MARK: Reset
+
+    /// Removes every key `SettingsResetPlan` lists, so each setting reads its default again. Returns the
+    /// counts the log line carries. Private data, markers and update keys stay.
+    @discardableResult
+    func resetAllSettings(plan: SettingsResetPlan = .current) -> (removed: Int, kept: Int) {
+        let present = Set(defaults.dictionaryRepresentation().keys)
+        let outcome = plan.outcome(presentKeys: present)
+        for key in outcome.remove { defaults.removeObject(forKey: key) }
+        return (outcome.remove.count, outcome.keptCount)
+    }
+
+    // MARK: Ask-only mode
+
+    /// "Suggest only when I ask", on any power source. **Defaults to false**: an absent key reads as off.
+    var askOnlyModeEnabled: Bool {
+        defaults.bool(forKey: Keys.askOnlyModeEnabled)
+    }
+
+    func setAskOnlyModeEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.askOnlyModeEnabled)
+    }
+
+    // MARK: Accept-chain brake
+
+    /// "Pause after many accepts in a row". **Defaults to false**: an absent key reads as off.
+    var acceptChainBrakeEnabled: Bool {
+        defaults.bool(forKey: Keys.acceptChainBrakeEnabled)
+    }
+
+    func setAcceptChainBrakeEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.acceptChainBrakeEnabled)
     }
 
     // MARK: Battery
@@ -54,7 +104,7 @@ final class AppSettingsStore: @unchecked Sendable {
         defaults.set(enabled, forKey: Keys.batterySuggestOnlyOnDemand)
     }
 
-    /// "Shorter suggestions on battery". **Defaults to false**: an absent key reads as off.
+    /// "Shorter suggestions on battery" (CT-61). **Defaults to false**: an absent key reads as off.
     var batteryShorterCompletions: Bool {
         defaults.bool(forKey: Keys.batteryShorterCompletions)
     }
@@ -72,9 +122,9 @@ final class AppSettingsStore: @unchecked Sendable {
         )
     }
 
-    /// The Languages switches in General. The stored array lists what is switched off (`en`, `de`,
-    /// `*` for all other languages); absent means nothing is off. Read on every context assembly, so a
-    /// flip applies to the next predict.
+    /// The Languages switches in General. The stored array lists what is switched off (`en`, `de`, `*`
+    /// for all other languages); absent means nothing is off. Read on every context assembly, so a flip
+    /// applies to the next predict.
     var languagePolicy: LanguagePolicy {
         LanguagePolicy(stored: defaults.object(forKey: Keys.disabledLanguages))
     }
@@ -89,6 +139,62 @@ final class AppSettingsStore: @unchecked Sendable {
         }
     }
 
+    /// The languages the user says they write in, an array of base tags under `writingLanguages`.
+    /// Absent means no list. Read on every language decision. Holds language codes only.
+    var writingLanguages: WritingLanguages {
+        WritingLanguages(stored: defaults.object(forKey: Keys.writingLanguages))
+    }
+
+    func setWritingLanguages(_ list: WritingLanguages) {
+        if list.isEmpty {
+            defaults.removeObject(forKey: Keys.writingLanguages)
+        } else {
+            defaults.set(list.storedValue, forKey: Keys.writingLanguages)
+        }
+    }
+
+    /// Per-app language pins from the Apps pane, bundle id to base tag under `appLanguagePins`. Read on
+    /// every language decision, tolerant of a damaged stored value. Holds language codes only.
+    var appLanguagePins: AppLanguagePins {
+        AppLanguagePins(decoding: defaults.object(forKey: Keys.appLanguagePins))
+    }
+
+    /// `nil` removes the app's pin ("Detect").
+    func setAppLanguagePin(_ tag: String?, forBundleID id: String) {
+        var pins = appLanguagePins
+        pins.set(tag, for: id)
+        if pins.encoded.isEmpty {
+            defaults.removeObject(forKey: Keys.appLanguagePins)
+        } else {
+            defaults.set(pins.encoded, forKey: Keys.appLanguagePins)
+        }
+    }
+
+    /// Bundle IDs whose setup hint the user dismissed with "Don't show again for this app".
+    var dismissedHintBundleIDs: Set<String> {
+        Set((defaults.array(forKey: Keys.dismissedHintBundleIDs) as? [String]) ?? [])
+    }
+
+    func setDismissedHintBundleIDs(_ ids: Set<String>) {
+        defaults.set(ids.sorted(), forKey: Keys.dismissedHintBundleIDs)
+    }
+
+    /// Per-app ghost style from the Apps pane, bundle id to `"bubble"` under `appPresentationPreferences`.
+    /// Read on every continuation paint. An app with no entry is Automatic.
+    var appPresentationPreferences: AppPresentationPreferences {
+        AppPresentationPreferences(decoding: defaults.object(forKey: Keys.appPresentationPreferences))
+    }
+
+    func setAppPresentationPreference(_ preference: PresentationPreference, forBundleID id: String) {
+        var prefs = appPresentationPreferences
+        prefs.set(preference, for: id)
+        if prefs.encoded.isEmpty {
+            defaults.removeObject(forKey: Keys.appPresentationPreferences)
+        } else {
+            defaults.set(prefs.encoded, forKey: Keys.appPresentationPreferences)
+        }
+    }
+
     /// Today's accepted words next to the menu-bar icon. Absent means on.
     var showWordCountInMenuBar: Bool {
         defaults.object(forKey: Keys.showWordCountInMenuBar) as? Bool ?? true
@@ -96,6 +202,15 @@ final class AppSettingsStore: @unchecked Sendable {
 
     func setShowWordCountInMenuBar(_ enabled: Bool) {
         defaults.set(enabled, forKey: Keys.showWordCountInMenuBar)
+    }
+
+    /// The "Never suggest" list, a JSON array of strings under `blockedWords`. Unreadable data reads as empty.
+    var blockedWordList: BlockedWordList {
+        BlockedWordList(stored: defaults.object(forKey: Keys.blockedWords))
+    }
+
+    func setBlockedWordList(_ list: BlockedWordList) {
+        defaults.set(list.stored, forKey: Keys.blockedWords)
     }
 
     /// The Websites section's rules, read from the same key `policy` reads.
@@ -134,6 +249,58 @@ final class AppSettingsStore: @unchecked Sendable {
         defaults.set(enabled, forKey: Keys.spellingFixesEnabled)
     }
 
+    /// One "Mechanical fixes" switch per rule (General); read per predict. Absent means on, except for the
+    /// capital rules, which start off.
+    func isMechanicalFixEnabled(_ rule: MechanicalFixRuleID) -> Bool {
+        defaults.object(forKey: rule.defaultsKey) as? Bool ?? rule.isOnByDefault
+    }
+
+    func setMechanicalFixEnabled(_ rule: MechanicalFixRuleID, _ enabled: Bool) {
+        defaults.set(enabled, forKey: rule.defaultsKey)
+    }
+
+    /// "Suggest emoji after a colon" (General). Absent means on; seeded into the session at launch and on a flip.
+    var emojiSuggestionsEnabled: Bool {
+        defaults.object(forKey: Keys.emojiSuggestionsEnabled) as? Bool ?? true
+    }
+
+    func setEmojiSuggestionsEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.emojiSuggestionsEnabled)
+    }
+
+    /// "Fix commonly confused words" (General). Absent means on; seeded into the session at launch and on a flip.
+    var confusableFixEnabled: Bool {
+        defaults.object(forKey: Keys.confusableFixEnabled) as? Bool ?? true
+    }
+
+    func setConfusableFixEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.confusableFixEnabled)
+    }
+
+    /// "Complete the word I am typing" (General). Absent means on; seeded into the session at launch and on a flip.
+    var completeWithinWords: Bool {
+        defaults.object(forKey: Keys.completeWithinWords) as? Bool ?? true
+    }
+
+    func setCompleteWithinWords(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.completeWithinWords)
+    }
+
+    /// "Pause inside code" (General). Absent means on; seeded into the session at launch and on a flip.
+    var codeSpanGateEnabled: Bool {
+        defaults.object(forKey: Keys.codeSpanGateEnabled) as? Bool ?? true
+    }
+
+    func setCodeSpanGateEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.codeSpanGateEnabled)
+    }
+
+    /// Casing follows the writer's habit (no UI; set with `defaults write`). Absent means on; seeded
+    /// into the session at launch.
+    var caseHabitEnabled: Bool {
+        defaults.object(forKey: Keys.caseHabitEnabled) as? Bool ?? true
+    }
+
     /// "Window text" (Privacy). Absent means on; read per predict, so a flip needs no relaunch.
     var windowContextEnabled: Bool {
         defaults.object(forKey: Keys.windowContextEnabled) as? Bool ?? true
@@ -152,8 +319,8 @@ final class AppSettingsStore: @unchecked Sendable {
         defaults.set(enabled, forKey: Keys.replyContextEnabled)
     }
 
-    /// "Use what I copied as context" (Privacy). **Defaults to false**: an absent key reads
-    /// as off. `ClipboardContextSource` re-reads the same key on every predict, so a flip needs no relaunch.
+    /// "Use what I copied as context" (Privacy). **Defaults to false**: an absent key reads as off.
+    /// `ClipboardContextSource` re-reads the same key on every predict, so a flip needs no relaunch.
     var clipboardContextEnabled: Bool {
         defaults.object(forKey: Keys.clipboardContextEnabled) as? Bool ?? false
     }
@@ -174,15 +341,23 @@ final class AppSettingsStore: @unchecked Sendable {
         defaults.set(enabled, forKey: Keys.screenOCREnabled)
     }
 
+    // MARK: Host appearance matching
+
+    /// The Privacy-pane toggle. **Defaults to false**: an absent key reads as off, so a fresh install
+    /// never captures a pixel for the ghost's look and never asks for Screen Recording because of it.
+    var hostAppearanceMatchingEnabled: Bool {
+        defaults.bool(forKey: Keys.hostAppearanceMatchingEnabled)
+    }
+
+    func setHostAppearanceMatchingEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: Keys.hostAppearanceMatchingEnabled)
+    }
+
     // MARK: Mid-text completion / FIM
 
     /// The mid-text (FIM) master gate — `SuggestionSession.fimEnabled`. **Defaults to false.**
     ///
-    /// Deliberately **not** surfaced in Settings yet. It is meant to ship as a normal feature toggle, but
-    /// only once the FIM model is behind it: the Core routing/stop/accept logic has landed while the
-    /// second model is still gated on the offline probe, so flipping this today would let a mid-text
-    /// caret predict *forward* — a bridge-shaped ghost that ignores the suffix. Until the model lands it
-    /// is a developer flag, the same shape as `snapshotReuseEnabled`:
+    /// Deliberately **not** surfaced in Settings yet.
     ///
     ///     defaults write com.robinklotz.NextTyped midTextCompletionEnabled -bool YES
     var midTextCompletionEnabled: Bool {
@@ -195,15 +370,41 @@ final class AppSettingsStore: @unchecked Sendable {
 
     // MARK: Completion length (General pane)
 
-    /// How long the ghost is — Short / Medium / Long over the display window. Stored as the
-    /// **named step**, so re-tuning what a step means never invalidates a stored preference; an absent
-    /// or unrecognised value reads as the shipping default (Medium, the pre-setting behaviour).
+    /// Stored as the **named step**, so re-tuning what a step means never invalidates a stored
+    /// preference; an absent or unrecognised value reads as the shipping default (Medium, the
+    /// pre-setting behaviour).
     var completionLength: CompletionLength {
         CompletionLength(stored: defaults.string(forKey: Keys.completionLength))
     }
 
+    /// Per-app lengths from the Apps pane; read on every use, tolerant of a bad stored value.
+    var appCompletionLengths: AppCompletionLengths {
+        AppCompletionLengths(decoding: defaults.object(forKey: Keys.appCompletionLengths))
+    }
+
+    /// `nil` removes the app's override ("Default").
+    func setAppCompletionLength(_ length: CompletionLength?, forBundleID id: String) {
+        var lengths = appCompletionLengths
+        lengths.set(length, for: id)
+        defaults.set(lengths.encoded, forKey: Keys.appCompletionLengths)
+    }
+
     func setCompletionLength(_ length: CompletionLength) {
         defaults.set(length.rawValue, forKey: Keys.completionLength)
+    }
+
+    // MARK: Paint delay (General pane)
+
+    /// How long the user must stop typing before a fresh ghost shows: 0 (right away, the default), 300,
+    /// 600 or 1000 ms. Any other stored value reads as 0.
+    ///
+    ///     defaults write com.robinklotz.NextTyped paintDelayMs -int 600
+    var paintDelayMs: Int {
+        PaintDelay.milliseconds(stored: defaults.object(forKey: Keys.paintDelayMs) as? Int)
+    }
+
+    func setPaintDelayMs(_ ms: Int) {
+        defaults.set(PaintDelay.milliseconds(stored: ms), forKey: Keys.paintDelayMs)
     }
 
     // MARK: Trailing punctuation (Shortcuts pane)
@@ -249,7 +450,27 @@ final class AppSettingsStore: @unchecked Sendable {
         defaults.set(value.rawValue, forKey: Keys.escBehaviour)
     }
 
-    // MARK: Spelling variant (General pane)
+    // MARK: Readable ghost (General pane)
+
+    /// Standard (default) or higher. The macOS Increase Contrast setting makes it higher on top of this.
+    var ghostContrast: GhostContrast {
+        GhostContrast(stored: defaults.string(forKey: Keys.ghostContrast))
+    }
+
+    func setGhostContrast(_ level: GhostContrast) {
+        defaults.set(level.rawValue, forKey: Keys.ghostContrast)
+    }
+
+    /// Size step for the bubble text. Default standard (1.0).
+    var bubbleTextScale: BubbleTextScale {
+        BubbleTextScale(stored: defaults.string(forKey: Keys.bubbleTextScale))
+    }
+
+    func setBubbleTextScale(_ scale: BubbleTextScale) {
+        defaults.set(scale.rawValue, forKey: Keys.bubbleTextScale)
+    }
+
+    // MARK: Spelling variant (CT-20, General pane)
 
     /// Off / British / Canadian English, stored as the named case. Default off: output is the
     /// model's own spelling, byte-identical to before the setting existed.
@@ -311,10 +532,7 @@ final class AppSettingsStore: @unchecked Sendable {
 
     // MARK: Personalization (Privacy pane)
 
-    /// The style-profile toggle. **Defaults to false**, and that default is a *quality* gate, not a
-    /// privacy one: personalization is cleared to ship default-ON, but the house
-    /// eval rule stacks on top — the offline probe must show a lift (EN/DE separately, net of
-    /// the front budget it displaces) before the default flips. Until then it ships off + experimental.
+    /// Until then it ships off + experimental.
     var personalizationEnabled: Bool {
         defaults.bool(forKey: Keys.personalizationEnabled)
     }
@@ -323,9 +541,9 @@ final class AppSettingsStore: @unchecked Sendable {
         defaults.set(enabled, forKey: Keys.personalizationEnabled)
     }
 
-    /// The **learning-source denylist**: apps that still get completions but are never learned
-    /// from. Deliberately its own list, not the Apps-pane off-switch: "don't learn from my password
-    /// manager's notes field" and "don't complete in Terminal" are different questions.
+    /// The **learning-source denylist**: apps that still get completions but are never learned from.
+    /// Deliberately its own list, not the Apps-pane off-switch: "don't learn from my password manager's
+    /// notes field" and "don't complete in Terminal" are different questions.
     var learningDisabledBundleIDs: Set<String> {
         Set(defaults.stringArray(forKey: Keys.learningDisabled) ?? [])
     }
@@ -339,28 +557,26 @@ final class AppSettingsStore: @unchecked Sendable {
     /// Live personalization settings for the controller, read fresh on every use.
     var personalizationSettings: PersonalizationSettings {
         PersonalizationSettings(
-            // The harness forces capture off unless a scenario opted into a throwaway profile
-            // : a run's typed sentences must never reach the user's profile.
+            // The harness forces capture off unless a scenario opted into a throwaway profile: a
+            // run's typed sentences must never reach the user's profile.
             enabled: policy.globallyEnabled
                 && (personalizationEnabled || HarnessEnvironment.personalization == .temp)
                 && HarnessEnvironment.personalization != .off,
-            // A harness run neutralises the denylist: it is a preference the harness does
-            // not control, and one denylisted fixture host silently fails every capture scenario.
+            // A harness run neutralises the denylist: it is a preference the harness does not control,
+            // and one denylisted fixture host silently fails every capture scenario.
             learningDisabledBundleIDs: HarnessEnvironment.neutralisesLearningDenylist
                 ? [] : learningDisabledBundleIDs)
     }
 
     /// Live OCR settings for `ScreenOCRContextProvider`. The per-app switch is read from the SAME
-    /// overrides the completion policy uses, which is what makes an app turned off in the Apps pane mean
-    /// **(a)+(b)** for OCR: no OCR while it is focused *and* excluded from every
-    /// capture. Only explicit `false` overrides count — the shipped blocklist governs *completions*, and
-    /// silently extending it to "never photograph" would exclude Terminal/Xcode from ambient context for
-    /// reasons that have nothing to do with privacy.
+    /// overrides and default mode the completion policy uses, which is what makes an app that is off in
+    /// the Apps pane mean **(a)+(b)** for OCR: no OCR while it is focused *and*
+    /// excluded from every capture. With "Only apps I turn on" that is every app without a switch-on.
+    /// The shipped blocklist stays out of it (`OCRAppScope`).
     var screenOCRSettings: ScreenOCRSettings {
         let policy = self.policy
-        let disabled = Set(policy.overrides.filter { !$0.value }.keys)
         return ScreenOCRSettings(
             enabled: policy.globallyEnabled && screenOCREnabled && !HarnessEnvironment.ocrForcedOff,
-            disabledBundleIDs: disabled)
+            appScope: OCRAppScope(policy: policy))
     }
 }

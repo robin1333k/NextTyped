@@ -3,21 +3,20 @@ import NextTypedCore
 import KeyboardShortcuts
 
 extension KeyboardShortcuts.Name {
-    /// Global pause/resume toggle. Ships **unassigned**
-    /// (no default key) so it can't collide with a common app shortcut; the user records one in
-    /// Settings → General. When fired it toggles the same `AppCoordinator.isPaused` the menu-bar item
-    /// does, so pause flows through the one `SuggestionSession` pause event — no new pause
-    /// semantics.
+    /// Global pause/resume toggle. Ships **unassigned** (no default key) so it can't collide with a
+    /// common app shortcut; the user records one in Settings → General. When fired it toggles the same
+    /// `AppCoordinator.isPaused` the menu-bar item does, so pause flows through the one
+    /// `SuggestionSession` pause event — no new pause semantics.
     static let togglePause = Self("togglePause")
 }
 
 extension KeyboardShortcuts.Name {
-    /// **Force a suggestion here**. Ships
-    /// **unassigned**, and that is the conservative call this key specifically needs: it is the one
-    /// shortcut with no ghost-visible gate — it must fire precisely when nothing is showing, so
-    /// whatever key it takes is swallowed permanently, in every app. With the scope narrowed to
-    /// "override our own gates, never the app's on/off state", the remaining value sits in a few
-    /// surfaces, so discoverability matters less than not taking a key from everyone.
+    /// **Force a suggestion here**. Ships **unassigned**, and that is the conservative call this
+    /// key specifically needs: it is the one shortcut with no ghost-visible gate — it must fire
+    /// precisely when nothing is showing, so whatever key it takes is swallowed permanently, in
+    /// every app. With the scope narrowed to "override our own gates, never the app's on/off
+    /// state", the remaining value sits in a few surfaces, so discoverability matters less than not
+    /// taking a key from everyone.
     static let forceActivate = Self("forceActivate")
 
     /// **Quiet the app I am writing in** for `TemporaryQuietDuration.hotkeyDefault` (decision 3).

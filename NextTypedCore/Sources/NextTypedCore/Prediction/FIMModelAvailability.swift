@@ -7,16 +7,14 @@
 /// has no reason to perform. Because the FIM path deliberately has **no status surface of its own**
 /// (see `MLXPredictionEngine.loadedFIMContainer`'s doc comment: the menu-bar status and its Retry
 /// mean the *base* model), a dead FIM model looked exactly like a caret that simply did not route to
-/// FIM. That is a fail-closed latch, correct about the failure it saw
-/// and wrong about how long that failure lasts.
+/// FIM.
 ///
 /// The fix is to stop one flag standing for two answers:
 ///
 ///   - **Retryable** — *this load attempt* failed. It suppresses further attempts, so a failing load
-///     is not retried per keystroke, and it is cleared at the Tier-2 unload
 ///     (`clearRetryableLoadFailure()`), the boundary that already releases both containers on a
-///     strong away-signal. Rationale for that boundary over a menu-bar Retry, a timer, or nothing
-///     is that it is a *meaningful* boundary, not merely a convenient one — the machine
+///     strong away-signal. Rationale for that boundary over a menu-bar Retry, a timer, or nothing:
+///     It is a *meaningful* boundary, not merely a convenient one — the machine
 ///     idled, which is when a transient cause has most likely resolved.
 ///   - **Final** — *this model* lacks the FIM sentinels in its vocabulary and can never bridge. A
 ///     vocabulary does not grow, so the verdict is final: re-deriving it per keystroke would re-enter
@@ -42,10 +40,7 @@ public struct FIMModelAvailability: Sendable {
     /// than the two flags.
     public var allowsLoadAttempt: Bool { !loadFailedRetryably && !unusableForBridging }
 
-    /// True once the model has been judged incapable of bridging at all. The *load* decision goes
-    /// through `allowsLoadAttempt`; this exists so the unload can say which verdict it just cleared
-    /// and which one is still standing — otherwise "a verdict blocked the load" and "the caret never
-    /// routed to FIM" stay indistinguishable in a log, which is confusing to debug.
+    /// True once the model has been judged incapable of bridging at all.
     public var isUnusable: Bool { unusableForBridging }
 
     /// The FIM container load threw — transient by assumption, so recoverable at the next unload.
@@ -54,7 +49,5 @@ public struct FIMModelAvailability: Sendable {
     /// The loaded model has no FIM sentinels. Final for this model.
     public mutating func recordUnusable() { unusableForBridging = true }
 
-    /// The Tier-2 unload: everything starts over — except the final verdict, which is
-    /// deliberately untouched here.
     public mutating func clearRetryableLoadFailure() { loadFailedRetryably = false }
 }

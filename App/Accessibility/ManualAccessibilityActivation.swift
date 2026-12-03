@@ -6,12 +6,12 @@ import os
 ///
 /// Electron/Chromium hosts only build their renderer a11y tree once an assistive client asks for it, by
 /// setting `AXManualAccessibility` on the **application** element. That is one capability, per app, so it
-/// has one correct policy — but it used to be written twice, once for caret geometry
-/// (`CaretLocator`) and once for the reply harvest (`AXContextProvider`), and **the two copies
-/// disagreed**. This type is that policy, written once:
+/// has one correct policy — but it used to be written twice, once for caret geometry (`CaretLocator`) and
+/// once for the reply harvest (`AXContextProvider`), and **the two copies disagreed**. This type is that
+/// policy, written once:
 ///
 /// 1. **Latch only on success.** The write fails while the target app is still launching (the same
-///    -25204 window that once broke activation). Marking the pid activated *before* the call
+///    Marking the pid activated *before* the call
 ///    turns one transient failure into a permanent one: the tree is never activated again for that app,
 ///    for the lifetime of our process, and the symptom is silence — a caret with no marker geometry, a
 ///    reply harvest that reports `turns=0` exactly like a surface with no transcript.

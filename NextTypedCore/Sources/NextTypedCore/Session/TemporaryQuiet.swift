@@ -19,6 +19,19 @@ public enum TemporaryQuietDuration: Int, CaseIterable, Equatable, Sendable {
     /// The same duration in seconds, for the App's expiry timer.
     public var seconds: Double { Double(rawValue) * 60 }
 
+    /// How long the expiry timer sleeps. A positive `scale` shortens the wait so a debug run can watch a
+    /// five minute quiet expire in seconds; `nil` or a non-positive scale keeps the real duration.
+    public func sleepSeconds(scale: Double?) -> Double {
+        guard let scale, scale > 0 else { return seconds }
+        return seconds * scale
+    }
+
+    /// Reads a scale from text such as an environment value. Only a positive number counts.
+    public static func parseScale(_ text: String?) -> Double? {
+        guard let text, let value = Double(text), value > 0 else { return nil }
+        return value
+    }
+
     /// The step a *key press* applies. A shortcut cannot carry a duration, so the hotkey takes the
     /// middle step and the menu is where a duration is actually chosen — named here rather than
     /// spelled at the key handler, so the two places that mention "the hotkey's duration" are one.

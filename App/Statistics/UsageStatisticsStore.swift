@@ -5,11 +5,9 @@ import Foundation
 /// Application Support, written owner-only, holding **counts and bundle IDs — never text**.
 ///
 /// **Why this file is not encrypted, when the style profile is.** The style profile stores the user's own
-/// sentences, so its file is the sensitive artefact and AES-GCM + a Keychain key is proportionate. This
-/// store holds integers and app identifiers; wrapping them in the same machinery would buy little and
-/// cost the known failure mode of an orphaned Keychain key turning the store
-/// silently RAM-only. It would also make the file unreadable to the one person entitled to audit it. So:
-/// plain JSON at `0600`, in the same owner-only directory, deletable from the Statistics pane.
+/// sentences, so its file is the sensitive artefact and AES-GCM + a Keychain key is proportionate. It
+/// would also make the file unreadable to the one person entitled to audit it. So: plain JSON at `0600`,
+/// in the same owner-only directory, deletable from the Statistics pane.
 ///
 /// **Writes are debounced.** A batch arrives roughly per predict, which is far too often for disk IO;
 /// the resident copy is authoritative and the file catches up a couple of seconds later (immediately on
@@ -24,8 +22,8 @@ actor UsageStatisticsStore {
     /// asynchronous is guaranteed to run at termination: this window *is* what a quit can cost.
     private static let saveDebounce: Duration = .seconds(2)
 
-    /// A harness run types real keystrokes into a real app, and those must no more pollute the
-    /// user's statistics than they may reach the user's style profile — so a run writes its own file.
+    /// A harness run types real keystrokes into a real app, and those must no more pollute the user's
+    /// statistics than they may reach the user's style profile — so a run writes its own file.
     private static let userFileName = "usage-statistics.json"
     private let fileName = HarnessEnvironment.isActive
         ? "usage-statistics.harness.json" : UsageStatisticsStore.userFileName
@@ -34,11 +32,11 @@ actor UsageStatisticsStore {
 
     /// Bring the file into memory (called at app start so the first flush pays no decode).
     func preload() {
-        // A harness run starts from zero, so a scenario can assert the menu-bar figure without
-        // knowing what an earlier run accepted. `fileName` is `usage-statistics.harness.json` under the
-        // harness (since the store was written), so this deletes the run's own file; the guard on the name
-        // makes sure the user's `usage-statistics.json` can never be the one removed.
-        if HarnessEnvironment.isActive, fileName != Self.userFileName, let url = fileURL() {
+        // A harness run starts from zero, so a scenario can assert the menu-bar figure without knowing
+        // what an earlier run accepted. `fileName` is `usage-statistics.harness.json` under the harness
+        // (since the store was written), so this deletes the run's own file; the guard on the name makes
+        // sure the user's `usage-statistics.json` can never be the one removed.
+        if HarnessEnvironment.isActive, !HarnessEnvironment.keepsStatisticsFile, fileName != Self.userFileName, let url = fileURL() {
             try? FileManager.default.removeItem(at: url)
         }
         _ = current()

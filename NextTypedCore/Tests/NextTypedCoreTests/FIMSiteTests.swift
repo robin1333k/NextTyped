@@ -33,7 +33,6 @@ import Testing
     }
 
     @Test func anEmptyOrWhitespaceOnlyRightSideIsNotAFIMSite() {
-        // "empty/whitespace-only right side → base-2B forward."
         #expect(!FIMSite.isFIMSite(textAfterCaret: ""))
         #expect(!FIMSite.isFIMSite(textAfterCaret: "   "))
         #expect(!FIMSite.isFIMSite(textAfterCaret: "  \t "))
@@ -65,7 +64,6 @@ import Testing
     }
 
     @Test func midWordIsAFIMSite() {
-        // FIM activation explicitly allows mid-word: "Der Hu|nd" bridges into "nd".
         #expect(FIMSite.route(textAfterCaret: "nd sprang", fimEnabled: true) == .fim(suffix: "nd sprang"))
     }
 

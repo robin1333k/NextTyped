@@ -2,27 +2,18 @@ import Testing
 import Foundation
 @testable import NextTypedCore
 
-/// **Refusal-rate walk** — how often arm 1 of `RunningThoughtGate` refuses, across many
-/// independent carets, split by the two dials that were chosen by argument
-/// (the dials had never been measured).
-///
 /// **Why this is a Core walk and not a harness scenario.** `hasRunningThought(textBeforeCaret:)` is a
 /// pure function of a `String` — no model, no `TypingContext`, no host — so the rate is arithmetic
-/// over a corpus. The harness exists for behaviour that appears only in a real host,
-/// and gate arithmetic is not that. Driving TextEdit to compute it would be slower, more fragile and
-/// no more truthful.
+/// over a corpus. Driving TextEdit to compute it would be slower, more fragile and no more truthful.
 ///
 /// **What it does not do.** It emits no verdict and moves no threshold. It produces the denominator
-/// (the earlier analysis had none) and, on request, the sample that
-/// the offline probe runs the real model at. Whether a given refusal cost the user
-/// anything stays a human judgement.
+/// and, on request, the sample that `eval/probe_arm1_refusal_cost.py` runs the real model at. Whether
+/// a given refusal cost the user anything stays a human judgement.
 ///
-/// **The trap this file exists because of.** The 2026-08-30 `quality-baseline` run recorded *zero*
-/// arm-1 firings: after the narrowing the arm engages only at a **structural**
-/// sentence start, and those chains all began mid-paragraph. An instrument that reports a rate while
-/// never reaching the condition it measures is this project's recurring bug, so the walk reports its
-/// carets **by origin branch** and asserts that both structural branches are non-empty. A run that
-/// only visited mid-paragraph carets fails here rather than printing a reassuring zero.
+/// An instrument that reports a rate while never reaching the condition it measures is this project's
+/// recurring bug, so the walk reports its carets **by origin branch** and asserts that both
+/// structural branches are non-empty. A run that only visited mid-paragraph carets fails here rather
+/// than printing a reassuring zero.
 ///
 /// **Opt-in**, on the `PredictPathScanCostBenchmark` precedent: a corpus measurement is not a
 /// behaviour assertion, so it runs only under its own environment variable and is compiled with the
@@ -35,8 +26,7 @@ import Foundation
 /// ```
 @Suite struct RunningThoughtArm1CorpusWalk {
 
-    /// Written for this repository, licence-clean, and deliberately weaker than a split-author asset:
-    /// no author identity, no ground-truth middles.
+    /// See its `README.md`.
     static var corpusRoot: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()    // NextTypedCoreTests
@@ -112,7 +102,7 @@ import Foundation
             let header = "# case_id\tlang\torigin\twords\tprefix (\\n \\t \\\\ escaped)\n"
             try (header + sampleRows.joined(separator: "\n") + "\n")
                 .write(toFile: path, atomically: true, encoding: .utf8)
-            print("[running-thought-corpus] wrote \(sampleRows.count) refused carets to \(path)")
+            print("[running-thought] wrote \(sampleRows.count) refused carets to \(path)")
         }
     }
 
@@ -122,12 +112,9 @@ import Foundation
     /// whitespace-delimited **token** — an index whose preceding grapheme is whitespace and whose own
     /// grapheme is not.
     ///
-    /// The second half of that condition is load-bearing and was missing in the first version: without
-    /// it, every index *inside* a whitespace run is visited too, so a `"\n\n"` paragraph break
-    /// contributes two carets whose flush prefixes are byte-identical after the spacing strip. That
-    /// inflated the first run by 44 carets per language, **all of them arm-1 refusals**, which is a
-    /// quarter of the reported refusal count — the same observation counted twice, in the cell (`0w`)
-    /// where it did the most damage. A rate over non-independent positions is not a rate.
+    /// That inflated the first run by 44 carets per language, **all of them arm-1 refusals**, which is
+    /// a quarter of the reported refusal count — the same observation counted twice, in the cell
+    /// (`0w`) where it did the most damage. A rate over non-independent positions is not a rate.
     ///
     /// Walking positions that **already exist** in the corpus is the point: nothing is typed, so
     /// nothing is manufactured, which is how the `sweep` attempt recorded in
@@ -193,9 +180,7 @@ import Foundation
         /// The **threshold dial**: how many words the sentence holds at a structural-origin caret.
         /// Reading off `2w`, `3w`, … is what a proposal to move `minimumSentenceWords` costs.
         var structuralOriginWordCounts: [Int: Int] = [:]
-        /// The **origin dial**: sentence-boundary carets holding fewer than the threshold. These are
-        /// exactly the carets the narrowing handed back to the user, so this is
-        /// what un-narrowing arm 1 would cost.
+        /// The **origin dial**: sentence-boundary carets holding fewer than the threshold.
         var boundaryOriginBelowThreshold = 0
 
         mutating func record(origin: RunningThoughtGate.SentenceStartOrigin, words: Int, refused: Bool) {
@@ -221,7 +206,7 @@ import Foundation
         }
 
         func print() {
-            let tag = "[running-thought-corpus]"
+            let tag = "[running-thought]"
             let all: [RunningThoughtGate.SentenceStartOrigin] = [.documentStart, .structuralBreak, .sentenceBoundary]
             Swift.print("\(tag) \(language) files=\(files) chars=\(characters) carets=\(carets) "
                 + "atOffset0=\(caretsAtOffsetZero)")

@@ -35,11 +35,7 @@ import Testing
 
     // MARK: Arm 1 — narrowed to structural-break starts
 
-    /// A sentence start reached by a typed `.`/`!`/`?` is NOT a break in the running thought: the
-    /// thought is one sentence back, and decoding through clause boundaries exists precisely so the ghost
-    /// survives every full
-    /// stop — the position where a large share of real typing happens. Un-narrowed, arm 1 reversed
-    /// that decision silently.
+    /// Un-narrowed, arm 1 reversed that decision silently.
     @Test func aFreshSentenceAfterAFullStopKeepsTheRunningThought() {
         #expect(RunningThoughtGate.hasRunningThought(textBeforeCaret: "Das war alles.") == true)
         #expect(RunningThoughtGate.hasRunningThought(textBeforeCaret: "Das war alles. ") == true)
@@ -119,10 +115,7 @@ import Testing
     }
 
     /// The single scan is what `RunningThoughtArm1CorpusWalk` splits its refusal counts by, so the
-    /// tuple it returns has to agree with the two accessors the rest of the codebase reads. If they
-    /// could disagree, a refusal could be filed under a branch that did not cause it and the walk's
-    /// per-origin numbers would be quietly wrong — the failure mode the single scan exists to
-    /// avoid.
+    /// tuple it returns has to agree with the two accessors the rest of the codebase reads.
     @Test func theSingleScanAgreesWithBothAccessors() {
         let prefixes = [
             "", "Die", "Die Untersuchung", "Das war alles. ", "Test 4 (Lena):\n",
@@ -163,9 +156,9 @@ import Testing
         #expect(RunningThoughtGate.continuation(" weiter", abandonsRunningThought: true) == "")
     }
 
-    /// The gate states the rule as *cut at the break, keep what precedes it*. Because the break
-    /// sits in the LEADING boundary run, what precedes it holds no word character, so shaping it
-    /// yields nothing — the truncation degenerates to suppression provably, not incidentally.
+    /// Because the break sits in the LEADING boundary run, what precedes it holds no word
+    /// character, so shaping it yields nothing — the truncation degenerates to suppression
+    /// provably, not incidentally.
     @Test func nothingRenderablePrecedesTheBreak() {
         let raw = "\n\n8. Offene Punkte"
         let beforeBreak = String(raw.prefix(while: { !$0.isNewline }))

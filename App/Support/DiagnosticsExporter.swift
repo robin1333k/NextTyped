@@ -2,11 +2,13 @@ import AppKit
 import NextTypedCore
 import Security
 
-/// Builds the diagnostics report from the live app and writes it where the user chooses.
-/// Local only: no connection, no `mailto:`, no copy kept.
+/// Builds the diagnostics report from the live app and writes it where the user chooses. Local
+/// only: no connection, no `mailto:`, no copy kept.
 @MainActor
 enum DiagnosticsExporter {
     /// Set by the coordinator at start: the model's load state and residency tier.
+    /// Set by the coordinator at start: the kept share and the suggested share, whole percents.
+    static var usageShares: () -> (kept: Int?, suggested: Int?) = { (nil, nil) }
     static var modelState: () -> (ModelLoadState, ModelResidencyPolicy.ModelState) = { (.loading, .loaded) }
 
     static func makeReport(now: Date = Date()) -> DiagnosticsReport {
@@ -56,7 +58,11 @@ enum DiagnosticsExporter {
                          load: modelLoad(load), tier: residencyTier(tier),
                          unloadAfterIdle: store.modelUnloadSetting),
             settings: settings, lastCrash: lastCrash(),
-            tally: DiagnosticsTallyHub.shared.entries)
+            tally: DiagnosticsTallyHub.shared.entries,
+            keptSharePercent: usageShares().kept,
+            suggestedSharePercent: usageShares().suggested,
+            lifecycle: LifecycleRecorder.shared.recentEntries(),
+            latency: LatencyTallyHub.shared.summaries)
     }
 
     /// Harness command `diagnostics.export <path>`: the same report without the save panel.
@@ -109,7 +115,7 @@ enum DiagnosticsExporter {
         case .ready: return .loaded
         case .loading, .downloading: return .loading
         case .failed: return .failed
-        case .unloaded: return .notLoaded
+        case .unloaded, .heldForMemory, .missing: return .notLoaded
         }
     }
 

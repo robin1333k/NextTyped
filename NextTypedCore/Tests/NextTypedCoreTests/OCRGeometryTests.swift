@@ -1,7 +1,6 @@
 import Testing
 @testable import NextTypedCore
 
-/// The Vision (normalised, bottom-left) → screen (points, top-left) transform.
 /// The build spec calls this one out explicitly ("unit-test this transform") because a wrong flip
 /// misattributes every block to the wrong window without ever crashing.
 @Suite struct OCRGeometryTests {

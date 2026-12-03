@@ -1,9 +1,9 @@
 import Testing
 @testable import NextTypedCore
 
-/// Retrieval + freeze (§11): which exemplars get injected for a given ambient context, how
-/// the segment is packed into its char budget, and the two fallbacks (empty query → recency-top, empty
-/// profile → `nil`).
+/// Retrieval + freeze: which exemplars get injected for a given ambient context, how the segment is
+/// packed into its char budget, and the two fallbacks (empty query → recency-top, empty profile →
+/// `nil`).
 @Suite struct PersonalizationRetrievalTests {
 
     /// A profile with three topically distinct exemplars, oldest first.
@@ -114,8 +114,8 @@ import Testing
     }
 }
 
-/// The cadence rule: re-select **once** per context switch, when the ambient harvest
-/// lands — never per keystroke, and never twice inside a typing burst.
+/// The cadence rule: re-select **once** per context switch, when the ambient harvest lands — never
+/// per keystroke, and never twice inside a typing burst.
 @Suite struct PersonalizationCadenceTests {
     typealias Cadence = PersonalizationCadence
 

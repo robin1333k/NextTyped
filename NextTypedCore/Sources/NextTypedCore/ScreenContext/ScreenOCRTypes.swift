@@ -1,10 +1,10 @@
 import Foundation
 
-/// The pure-Core value types of the **screen-context OCR** pipeline (the pixel branch of
-/// window context). The App layer owns the untestable machinery — ScreenCaptureKit capture, Vision
-/// recognition, the `SCShareableContent` window snapshot — and hands the *results* across this seam as
-/// plain values, so every decision worth testing (geometry transform, window attribution, tiering,
-/// ranking, the OCR↔AX value-check, the pattern scrub, cadence) is unit-tested off the running app.
+/// The pure-Core value types of the **screen-context OCR** pipeline. The App layer owns the untestable
+/// machinery — ScreenCaptureKit capture, Vision recognition, the `SCShareableContent` window snapshot
+/// — and hands the *results* across this seam as plain values, so every decision worth testing
+/// (geometry transform, window attribution, tiering, ranking, the OCR↔AX value-check, the pattern
+/// scrub, cadence) is unit-tested off the running app.
 ///
 /// Pure Core: no CoreGraphics/AppKit/Vision/ScreenCaptureKit here — geometry crosses the seam as plain
 /// `Double`s, mirroring the `CaretOverlap`/`FieldDescriptor` convention.
@@ -85,8 +85,8 @@ public struct ScreenWindow: Equatable, Sendable {
     }
 }
 
-/// Which prompt role a block's window plays. Capture-scope ≠ injection-scope:
-/// the capture is whole-screen, but only Tier 1 and Tier 2 can ever reach the prompt.
+/// Which prompt role a block's window plays. Capture-scope ≠ injection-scope: the capture is
+/// whole-screen, but only Tier 1 and Tier 2 can ever reach the prompt.
 public enum OCRTier: Equatable, Sendable {
     /// Window chrome — menu bar, Dock, notifications, palettes. **Never injected.**
     case chrome

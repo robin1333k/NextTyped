@@ -1,8 +1,9 @@
 import Foundation
 
-/// The update channel the user picks in Settings → About (`updateChannel`). Sparkle's default channel is the empty one, so an appcast item without a
-/// `<sparkle:channel>` belongs to every user and an item tagged `beta` only to those who chose Beta.
-/// The filter runs on the Mac; the request never names the channel.
+/// The update channel the user picks in Settings → About (`updateChannel`). Sparkle's default
+/// channel is the empty one, so an appcast item without a `<sparkle:channel>` belongs to every user
+/// and an item tagged `beta` only to those who chose Beta. The filter runs on the Mac; the request
+/// never names the channel.
 public enum UpdateChannel: String, Sendable, CaseIterable, Equatable {
     case stable
     case beta

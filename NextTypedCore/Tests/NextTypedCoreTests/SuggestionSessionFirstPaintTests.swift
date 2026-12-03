@@ -1,8 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// First-paint streaming in the reducer: the first words paint before the full decode, the full
-/// decode then replaces them, and a ghost the user already changed is never overwritten by it.
+/// First-paint streaming in the reducer: the first words paint before the full decode, the full decode
+/// then replaces them, and a ghost the user already changed is never overwritten by it.
 @Suite struct SuggestionSessionFirstPaintTests {
 
     private func context() -> TypingContext {
@@ -26,7 +26,7 @@ import Testing
         pendingRun(&s)
         let early = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         #expect(early == [.present(.continuation("I am glad")), .scheduleSettle(generation: 1)])
-        #expect(s.interceptKey(.tab).0 == .passThrough)   // still unsettled inside the window
+        #expect(s.interceptKeyIgnoringLanding(.tab).0 == .passThrough)   // still unsettled inside the window
     }
 
     @Test func theFullDecodeAfterASettledEarlyPaintStaysSettled() {
@@ -75,8 +75,8 @@ import Testing
         var s = SuggestionSession()
         pendingRun(&s)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
-        #expect(s.interceptKey(.tab).1 == [.insert("I")])
-        #expect(s.handle(.hostEcho) == [.present(.continuation(" am glad"))])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert("I")])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation(" am glad"))])
         let effects = s.handle(.predictionArrived(Suggestion(text: "I am glad you could make it"), nil))
         // The buffer grows past the three early words with no second predict.
         #expect(effects == [.present(.continuation(" am glad you could make"))])
@@ -87,7 +87,7 @@ import Testing
         pendingRun(&s)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         #expect(s.handle(.typed("I")) == [])   // no cancelInFlight: the full decode is still wanted
-        #expect(s.handle(.hostEcho) == [.present(.continuation(" am glad"))])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.present(.continuation(" am glad"))])
         let effects = s.handle(.predictionArrived(Suggestion(text: "I am glad you could make it"), nil))
         #expect(effects == [.present(.continuation(" am glad you could make"))])
     }
@@ -97,7 +97,7 @@ import Testing
         pendingRun(&s)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         _ = s.handle(.typed("I"))
-        _ = s.handle(.hostEcho)
+        _ = s.handleIgnoringLanding(.hostEcho)
         _ = s.handle(.predictionArrived(Suggestion(text: "I am glad you could make it"), nil))
         // The user deletes the "I": the caret is back at the context the run started from, so the
         // redundancy cache replays what the main path would show there, the "I" included.
@@ -111,7 +111,7 @@ import Testing
         pendingRun(&s)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         #expect(s.handle(.typed("I am glad")) == [.present(.none)])
-        #expect(s.handle(.hostEcho) == [.logGate("first-paint refill-deferred")])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.logGate("first-paint refill-deferred")])
         let effects = s.handle(.predictionArrived(Suggestion(text: "I am glad you could make it"), nil))
         #expect(effects == [.present(.continuation(" you could make it"))])
     }
@@ -121,7 +121,7 @@ import Testing
         pendingRun(&s)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         _ = s.handle(.typed("I"))
-        _ = s.handle(.hostEcho)
+        _ = s.handleIgnoringLanding(.hostEcho)
         let effects = s.handle(.predictionArrived(Suggestion(text: "We can talk later"), nil))
         #expect(effects == [.logGate("first-paint final-dropped")])
         #expect(s.currentPresentation == .continuation(" am glad"))
@@ -132,7 +132,7 @@ import Testing
         pendingRun(&s)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         _ = s.handle(.typed("I am glad"))
-        _ = s.handle(.hostEcho)
+        _ = s.handleIgnoringLanding(.hostEcho)
         let effects = s.handle(.predictionArrived(Suggestion(text: "We can talk later"), nil))
         #expect(effects == [.logGate("first-paint final-dropped"),
                             .schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
@@ -143,12 +143,12 @@ import Testing
         pendingRun(&s)
         let fix = Correction(original: "alot", replacement: "a lot", charactersBackFromCaret: 5)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), fix))
-        #expect(s.interceptKey(.tab).1 == [.replace(charactersBack: 5, with: "a lot")])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.replace(charactersBack: 5, with: "a lot")])
         _ = s.handle(.predictionArrived(Suggestion(text: "I am glad you could make it"), fix))
-        _ = s.handle(.hostEcho)
+        _ = s.handleIgnoringLanding(.hostEcho)
         #expect(s.currentPresentation == .continuation("I am glad you could"))
         // The next Tab takes a word of the continuation; it never replays the replacement.
-        #expect(s.interceptKey(.tab).1 == [.insert("I")])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert("I")])
     }
 
     @Test func anEarlyGhostTornDownWithoutANewRunDropsItsFullDecode() {
@@ -198,12 +198,12 @@ import Testing
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         #expect(s.handle(.runCancelled) == [])
         #expect(s.currentPresentation == .continuation("I am glad"))
-        #expect(s.interceptKey(.tab).1 == [.insert("I")])
-        _ = s.handle(.hostEcho)
-        #expect(s.interceptKey(.tab).1 == [.insert(" am")])
-        _ = s.handle(.hostEcho)
-        #expect(s.interceptKey(.tab).1 == [.insert(" glad"), .present(.none)])
-        #expect(s.handle(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert("I")])
+        _ = s.handleIgnoringLanding(.hostEcho)
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" am")])
+        _ = s.handleIgnoringLanding(.hostEcho)
+        #expect(s.interceptKeyIgnoringLanding(.tab).1 == [.insert(" glad"), .present(.none)])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
     }
 
     /// The early ghost already ran out and its echo deferred the refill to the full decode; the run then
@@ -213,7 +213,7 @@ import Testing
         pendingRun(&s)
         _ = s.handle(.firstWordsArrived(Suggestion(text: "I am glad"), nil))
         _ = s.handle(.typed("I am glad"))
-        #expect(s.handle(.hostEcho) == [.logGate("first-paint refill-deferred")])
+        #expect(s.handleIgnoringLanding(.hostEcho) == [.logGate("first-paint refill-deferred")])
         #expect(s.handle(.runCancelled) == [.schedulePredict(trigger: .acceptRefill, debounceMs: 150)])
     }
 

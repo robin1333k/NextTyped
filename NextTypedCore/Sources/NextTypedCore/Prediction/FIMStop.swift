@@ -12,7 +12,6 @@
 ///      token-level, applied by the engine per decoded id.
 ///   b. **``check(middle:suffix:)``** — the duplication guard, checked per decoded token.
 ///   c. **`SuggestionValueGate`** — no contentless bridge is shown or Tab-inserted.
-///   d. **`ClauseStop.trimToWords`** — the newline→space flatten, so a bridge can never
 ///      insert a Return, plus the ≤5-word display cap.
 ///
 /// (c) and (d) are reused verbatim rather than re-implemented: "is there content?" and "never a
@@ -23,7 +22,7 @@ public enum FIMStop {
     /// With (b) below it is the false-positive floor: a bridge legitimately shares short function
     /// words with the text it runs into. 8 characters ∧ 2 whitespace-delimited tokens is the starting
     /// default, pinned by the Ticket-06 fixtures and a shared-function-word negative; the eval
-    /// (the offline probe) is where it gets re-tuned against real middles.
+    /// (`eval/probe_fim.py`) is where it gets re-tuned against real middles.
     public static let minimumOverlapCharacters = 8
 
     /// Minimum number of whitespace-delimited `S`-tokens an overlap must span. See
@@ -59,14 +58,12 @@ public enum FIMStop {
     ///
     /// A character-level match, not a token one: the tokenizer's boundaries are an implementation
     /// detail of the model, while the duplication the user sees is textual. Only checked once the
-    /// middle carries at least one word character (the `ClauseStop` guard order — a leading
-    /// whitespace run is not yet a bridge). The **longest** qualifying overlap wins, so the whole
-    /// duplicated run is trimmed rather than a fragment of it.
+    /// middle carries at least one word character. The **longest** qualifying overlap wins, so the
+    /// whole duplicated run is trimmed rather than a fragment of it.
     ///
     /// Cost: `O(|middle|²)` worst case and `O(|middle|)` in the common no-overlap case — the *suffix
     /// never enters the bound*, because only its leading `|middle|` characters can participate and only
-    /// those are materialised. The middle is ghost-sized (a few words) while `S` is a paragraph, so a
-    /// per-token call stays far below the first-paint budget despite the quadratic shape.
+    /// those are materialised.
     ///
     /// During generation the engine calls this per decoded token on the raw middle; ``finalize`` calls
     /// it once on the flattened middle, which also catches a duplication that only becomes adjacent

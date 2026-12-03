@@ -9,12 +9,21 @@ public enum SiteHost {
         return stripWWW(host.lowercased())
     }
 
+    /// The site the menu offers a toggle for. A surface with a host replaces the memory. A hostless
+    /// field in the same app (a browser's address bar, whose focus the open menu can take) keeps the
+    /// earlier site; a hostless surface in another app forgets it.
+    public static func remembered(previous: SurfaceIdentity?, surface: SurfaceIdentity) -> SurfaceIdentity? {
+        if surface.host != nil { return surface }
+        guard let previous, previous.bundleID == surface.bundleID else { return nil }
+        return previous
+    }
+
     static func stripWWW(_ host: String) -> String {
         host.hasPrefix("www.") && host.count > 4 ? String(host.dropFirst(4)) : host
     }
 }
 
-/// A per-website choice: a host pattern and whether completions are on there.
+/// A per-website choice: a host pattern and whether completions are on there (CT-39).
 /// `docs.google.com` matches that host only; `*.example.com` matches every host ending in
 /// `.example.com` with at least one more label, never `example.com` itself.
 public struct SiteRule: Sendable, Equatable {
@@ -22,26 +31,32 @@ public struct SiteRule: Sendable, Equatable {
     public let pattern: String
     public let enabled: Bool
 
-    /// `nil` for an empty pattern, a space, a `*` anywhere but the leading label, or a pattern with no host.
+    /// `nil` when `parse` refuses the pattern.
     public init?(pattern: String, enabled: Bool) {
+        guard case .success(let rule) = SiteRule.parse(pattern: pattern, enabled: enabled) else { return nil }
+        self = rule
+    }
+
+    private init(normalized: String, enabled: Bool) {
+        self.pattern = normalized
+        self.enabled = enabled
+    }
+
+    /// Parses a typed pattern and names the first reason it is refused.
+    public static func parse(pattern: String, enabled: Bool) -> Result<SiteRule, SiteRuleInputError> {
         let trimmed = pattern.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !trimmed.contains(" ") else { return nil }
+        guard !trimmed.isEmpty else { return .failure(.empty) }
+        guard !trimmed.contains(where: \.isWhitespace) else { return .failure(.containsSpace) }
         var rest = trimmed
         var wildcard = false
         if rest.hasPrefix("*.") {
             wildcard = true
             rest = String(rest.dropFirst(2))
         }
-        guard !rest.contains("*") else { return nil }
-        let host: String?
-        if rest.contains("://") {
-            host = SiteHost.normalize(rest)
-        } else {
-            host = SiteHost.normalize("https://" + rest)
-        }
-        guard let host else { return nil }
-        self.pattern = wildcard ? "*." + host : host
-        self.enabled = enabled
+        guard !rest.contains("*") else { return .failure(.misplacedWildcard) }
+        let host = rest.contains("://") ? SiteHost.normalize(rest) : SiteHost.normalize("https://" + rest)
+        guard let host else { return .failure(.noHost) }
+        return .success(SiteRule(normalized: wildcard ? "*." + host : host, enabled: enabled))
     }
 
     /// Decodes the `siteRules` preference (an array of `{pattern, enabled}` dictionaries). Anything that
@@ -80,4 +95,39 @@ public struct SiteRule: Sendable, Equatable {
     }
 
     private var specificity: Int { isWildcard ? pattern.count : Int.max }
+}
+
+/// The site of the app the user is writing in, kept where the predict path can write it and the status
+/// line can read it in order. `note` runs inside the enablement decision, before the run's verdict
+/// exists, so no later hop is needed to make the hold visible to that verdict.
+public final class SiteMemory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var site: SurfaceIdentity?
+    private var held = false
+
+    public init() {}
+
+    /// Whether the last noted surface was hostless and the remembered site is the one kept from before it.
+    public var heldFromHostlessField: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return held
+    }
+
+    /// Records the surface of one enablement decision and returns the site now remembered.
+    @discardableResult
+    public func note(_ surface: SurfaceIdentity) -> SurfaceIdentity? {
+        lock.lock(); defer { lock.unlock() }
+        site = SiteHost.remembered(previous: site, surface: surface)
+        held = surface.host == nil && site != nil
+        return site
+    }
+
+    /// An app switch: the remembered site belongs to another app, so it goes.
+    public func forget(unlessBundle bundleID: String) {
+        lock.lock(); defer { lock.unlock() }
+        if let site, site.bundleID != bundleID {
+            self.site = nil
+            held = false
+        }
+    }
 }

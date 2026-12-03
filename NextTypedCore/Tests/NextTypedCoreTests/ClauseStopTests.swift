@@ -2,7 +2,6 @@ import Testing
 @testable import NextTypedCore
 
 @Suite struct ClauseStopTests {
-    // MARK: Leading boundary tokens don't stop the decode
 
     @Test func leadingNewlineIsNotABoundary() {
         // The observed bug class: greedy's FIRST token is a newline (all 26 empty predicts in the
@@ -35,7 +34,6 @@ import Testing
         #expect(ClauseStop.firstClause("\n\n— Hello world.") == "\n\n— Hello world.")
     }
 
-    // MARK: The behaviour after content is unchanged
 
     @Test func stopsAtSentenceEndAfterContent() {
         #expect(ClauseStop.firstClause("Hello world. More text") == "Hello world.")
@@ -52,7 +50,7 @@ import Testing
         // Swift Characters are grapheme clusters: "\r\n" is ONE Character and `== "\n"` is false.
         // The rule uses `isNewline`, so a CRLF (or lone CR) still ends the clause — otherwise a
         // literal Return could ride a continuation into the ghost and a chat compose field
-        // (the message-send hazard).
+        // (review finding 2026-07-04).
         #expect(ClauseStop.firstClause("Hallo\r\nWelt") == "Hallo")
         #expect(ClauseStop.firstClause("Hallo\rWelt") == "Hallo")
     }
@@ -63,7 +61,6 @@ import Testing
     }
 
     @Test func decimalNumbersAreNotCut() {
-        // The decimal guard: "." inside 3.500 is followed by a digit, not whitespace.
         #expect(ClauseStop.firstClause("Preis ist 3.500") == nil)
         #expect(ClauseStop.firstClause("Preis ist 3.500. Danach") == "Preis ist 3.500.")
     }
@@ -82,9 +79,9 @@ import Testing
     }
 
     @Test func periodBeforeClosingQuoteIsNotABoundary() {
-        // Known scoping (deliberate): '."' has a non-whitespace follower, so quoted
-        // dialogue runs on to the next real boundary (the engine caps bound the overrun). A future
-        // quote-aware rule is a conscious change, not drift — this test documents today.
+        // Known scoping (deliberate): '."' has a non-whitespace follower, so quoted dialogue runs
+        // on to the next real boundary (the engine caps bound the overrun). A future quote-aware
+        // rule is a conscious change, not drift — this test documents today.
         #expect(ClauseStop.firstClause("Er rief: \"Halt.\" Dann ging er. Mehr")
                 == "Er rief: \"Halt.\" Dann ging er.")
     }
@@ -117,9 +114,8 @@ import Testing
     }
 
     @Test func nonAsciiLettersCountAsContent() {
-        // DE is the primary runtime-verified language: umlauts/ß MUST arm seenContent (a narrowing
-        // of isWordCharacter to ASCII would silently un-fix the leading-boundary rule for German — every decode
-        // would run to the raw caps). One CJK case guards the property broadly.
+        // DE is the primary runtime-verified language: umlauts/ß MUST arm seenContent. One CJK
+        // case guards the property broadly.
         #expect(ClauseStop.firstClause("Schön. Mehr") == "Schön.")
         #expect(ClauseStop.firstClause("heißt\nJa") == "heißt")
         #expect(ClauseStop.firstClause("你好. x") == "你好.")

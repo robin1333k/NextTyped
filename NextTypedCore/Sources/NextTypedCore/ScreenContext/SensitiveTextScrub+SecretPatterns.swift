@@ -1,8 +1,8 @@
 import Foundation
 
-/// The **secret-pattern** half of the OCR-time pattern scrub (amendment
-/// 2026-10-28). It runs on the whole text before the line-oriented numeric rules, because
-/// a PEM private key spans lines and a URL or an assignment is a pattern inside a token, not a token.
+/// The **secret-pattern** half of the OCR-time pattern scrub (amendment 2026-10-28). It runs on the
+/// whole text before the line-oriented numeric rules, because a PEM private key spans lines and a URL
+/// or an assignment is a pattern inside a token, not a token.
 ///
 /// Each pattern comes from the vendor's published format, not from another product. A match is replaced
 /// with ``SensitiveTextScrub/redaction``; an assignment keeps its keyword and separator, and a quoted

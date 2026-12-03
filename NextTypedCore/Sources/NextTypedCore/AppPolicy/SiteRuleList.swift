@@ -2,16 +2,24 @@ import Foundation
 
 /// Why the Websites section refused an input.
 public enum SiteRuleInputError: Error, Equatable, Sendable {
-    case invalid
+    case empty
+    case containsSpace
+    case misplacedWildcard
+    case noHost
 
     /// The inline message under the add field.
     public var message: String {
-        "Enter a host such as example.com, a page address, or *.example.com."
+        switch self {
+        case .empty: "Enter a host such as example.com, a page address, or *.example.com."
+        case .containsSpace: "A website cannot contain a space."
+        case .misplacedWildcard: "Use * only at the start, as in *.example.com."
+        case .noHost: "That is not a website. Enter a host such as example.com."
+        }
     }
 }
 
-/// The ordered list of site rules behind Settings, Apps, Websites and the menu-bar site toggle.
-/// All parsing goes through `SiteRule.init?`; the views add none of their own.
+/// The ordered list of site rules behind Settings, Apps, Websites and the menu-bar site toggle. All
+/// parsing goes through `SiteRule.init?`; the views add none of their own.
 public struct SiteRuleList: Sendable, Equatable {
     public let rules: [SiteRule]
 
@@ -20,8 +28,10 @@ public struct SiteRuleList: Sendable, Equatable {
     /// Adds `input` (a host, a pasted URL or `*.domain`) as an enabled rule. An existing rule with the
     /// same pattern is switched on instead of duplicated.
     public func adding(_ input: String) -> Result<SiteRuleList, SiteRuleInputError> {
-        guard let rule = SiteRule(pattern: input, enabled: true) else { return .failure(.invalid) }
-        return .success(setting(rule: rule))
+        switch SiteRule.parse(pattern: input, enabled: true) {
+        case .success(let rule): return .success(setting(rule: rule))
+        case .failure(let error): return .failure(error)
+        }
     }
 
     public func removing(pattern: String) -> SiteRuleList {

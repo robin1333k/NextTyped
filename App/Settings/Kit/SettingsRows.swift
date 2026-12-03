@@ -81,6 +81,9 @@ struct SettingsDestructiveRow: View {
     var isEnabled = true
     let confirmTitle: String
     let confirmMessage: String
+    /// The dialog's own button title. Defaults to `title`; a distinct one lets the AX driver tell the
+    /// confirmation from the row button.
+    var confirmButtonTitle: String? = nil
     let action: () -> Void
     @State private var isConfirming = false
 
@@ -92,7 +95,7 @@ struct SettingsDestructiveRow: View {
                 .disabled(!isEnabled)
         }
         .confirmationDialog(confirmTitle, isPresented: $isConfirming, titleVisibility: .visible) {
-            Button(title, role: .destructive, action: action)
+            Button(confirmButtonTitle ?? title, role: .destructive, action: action)
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(confirmMessage)

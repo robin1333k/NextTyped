@@ -1,8 +1,6 @@
 import Testing
 @testable import NextTypedCore
 
-/// A suspected typo withholds the continuation, keeps the correction, and the
-/// host echo after `Tab` applies the fix refills from the corrected word.
 @Suite struct TypoSuspectedSessionTests {
     private let fix = Correction(original: "becuase", replacement: "because", charactersBackFromCaret: 7)
 

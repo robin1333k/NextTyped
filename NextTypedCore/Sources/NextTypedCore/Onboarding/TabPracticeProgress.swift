@@ -47,6 +47,7 @@ public struct TabPracticeProgress: Equatable, Sendable {
             switch key {
             case .tab: wordAccepted = true
             case .acceptAll: allAccepted = true
+            case .acceptClause: break   // not one of the two keys the practice teaches
             case .escape: break   // a dismissal is not an accept
             }
         case .timeout:

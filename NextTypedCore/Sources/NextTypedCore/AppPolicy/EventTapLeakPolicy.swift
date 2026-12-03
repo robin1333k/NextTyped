@@ -16,8 +16,8 @@ public enum EventTapLeakVerdict: Equatable, Sendable {
     case leakSuspected(ownerPID: Int32, tapCount: Int)
 }
 
-/// Decides whether another process leaks disabled event taps (CT-48). Counts disabled taps
-/// per owner: 1126 of 1127 taps disabled for Karabiner-Elements 16.1.0, 14 enabled and none
+/// Decides whether another process leaks disabled event taps (CT-48). Counts disabled taps per
+/// owner: 1126 of 1127 taps disabled for Karabiner-Elements 16.1.0, 14 enabled and none
 /// disabled for a healthy app. Our own taps never count.
 public enum EventTapLeakPolicy {
     /// Placeholder: a suspected leak starts at this many disabled taps of one other owner.

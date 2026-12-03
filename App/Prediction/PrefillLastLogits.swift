@@ -2,13 +2,13 @@ import NextTypedCore
 import MLX
 import MLXLMCommon
 
-/// Prefill `tokens` onto `cache` and return the logits of the LAST position only, shaped `[1, vocab]`
-/// (the split prefill).
+/// Prefill `tokens` onto `cache` and return the logits of the LAST position only, shaped `[1, vocab]` (the
+/// split prefill).
 ///
 /// A single `model(prompt, cache:)` call runs the LM head on every prompt position (248,320 rows on the
 /// tied Qwen3.5 head) and the caller keeps one row. MLX does not push a slice back through a matmul, so
 /// the rest is computed and thrown away: about 117 ms of a 530-token prefill on the 4B
-/// (measured). Splitting the call avoids it:
+/// (`docs/research/claude-mit-qwen-speed-2026-10.md` section 1). Splitting the call avoids it:
 ///
 /// 1. `model(tokens[..<n-1], cache:)`, then `eval` only the cache state. The logits of this call are never
 ///    evaluated, so MLX never computes them.
@@ -16,9 +16,7 @@ import MLXLMCommon
 ///
 /// This is how `mlx_lm` and `mlx-swift-lm` themselves prefill (`generate_step`, `prepare`). The split
 /// costs one extra one-token forward, so the caller passes `PrefillShape.forInput(tokenCount:)`, which
-/// keeps short inputs on the single call. A one-token input is always a single call. The cache ends up
-/// holding all of `tokens` either way, so the commit point (the caller's `prefillLanded = true`)
-/// stays after this function returns.
+/// keeps short inputs on the single call. A one-token input is always a single call.
 ///
 /// Precondition: `tokens` is not empty (the callers return early on an empty prompt, and a reuse plan
 /// always leaves at least one token to prefill).
@@ -37,16 +35,15 @@ func prefillLastLogits(
     return logits[0..., -1, 0...]
 }
 
-/// Prefill `tokens` like ``prefillLastLogits(_:tokens:cache:shape:)`` and, when `snapshotAt` is set,
-/// take the hybrid snapshot after the first `snapshotAt` of them.
+/// Prefill `tokens` like ``prefillLastLogits(_:tokens:cache:shape:)`` and, when `snapshotAt` is set, take
+/// the hybrid snapshot after the first `snapshotAt` of them.
 ///
 /// `snapshotAt` is an index into `tokens` (the caller's prompt boundary minus its delta start), from
 /// `PrefixReuse.snapshotBoundary`. The head `tokens[..<snapshotAt]` runs as one call whose logits are
-/// never evaluated (the logits-skip trick), then the cache state is `eval`-materialised and copied. The copy is
+/// never evaluated, then the cache state is `eval`-materialised and copied. The copy is
 /// `eval`-materialised too, so it detaches from the working arrays the rest of the prefill and the decode
-/// keep mutating (the first correctness hazard of hybrid reuse). The tail then goes through
-/// `prefillLastLogits` with the shape its own length asks for. A `snapshotAt` equal to `tokens.count`
-/// (tail margin 0, the old prompt-end boundary) snapshots after the whole prefill.
+/// keep mutating. The tail then goes through `prefillLastLogits` with the shape its own length asks for.
+/// A `snapshotAt` equal to `tokens.count` (tail margin 0) snapshots after the whole prefill.
 ///
 /// Returns the next-token logits, already evaluated, and the snapshot or nil.
 func prefillTakingSnapshot(

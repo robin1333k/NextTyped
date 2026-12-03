@@ -77,4 +77,65 @@ import Testing
         #expect(ModelLoadStatus.apply(.diskTooSmall(shortfall), to: .loading) == .failed)
         #expect(ModelLoadStatus.apply(.diskTooSmall(shortfall), to: .downloading(0.2)) == .failed)
     }
+
+    // MARK: Low-memory hold
+
+    @Test func holdThenUnloadShowsHeldForMemory() {
+        let held = ModelLoadStatus.apply(.loadHold(true), to: .ready)
+        #expect(ModelLoadStatus.apply(.unloaded, to: held) == .heldForMemory)
+    }
+
+    @Test func holdWhileUnloadedShowsHeldForMemory() {
+        #expect(ModelLoadStatus.apply(.loadHold(true), to: .unloaded) == .heldForMemory)
+    }
+
+    @Test func liftedHoldGoesBackToUnloaded() {
+        #expect(ModelLoadStatus.apply(.loadHold(false), to: .heldForMemory) == .unloaded)
+    }
+
+    @Test func liftedHoldLeavesOtherStates() {
+        #expect(ModelLoadStatus.apply(.loadHold(false), to: .ready) == .ready)
+    }
+
+    @Test func holdDoesNotHideAFailure() {
+        #expect(ModelLoadStatus.apply(.loadHold(true), to: .failed) == .failed)
+    }
+
+    @Test func heldForMemoryMenuSaysWhyAndWhatNext() {
+        #expect(ModelLoadState.heldForMemory.menuLabel == "Model unloaded: memory is low")
+        #expect(ModelLoadState.heldForMemory.menuDetail == "It reloads when enough memory is free")
+        #expect(ModelLoadState.unloaded.menuDetail == nil)
+    }
+
+    @Test func heldForMemoryOffersNoUnloadAndNoPredictButCountsAsSetUp() {
+        let s = ModelLoadState.heldForMemory
+        #expect(!s.offersUnloadNow)
+        #expect(!s.canPredict)
+        #expect(s.isSetUp)
+        #expect(!ModelLoadState.failed.isSetUp)
+    }
+}
+
+@Suite struct ModelLoadStatusRemovedTests {
+    @Test func removedMovesAnyStateToMissing() {
+        #expect(ModelLoadStatus.apply(.removed, to: .ready) == .missing)
+        #expect(ModelLoadStatus.apply(.removed, to: .unloaded) == .missing)
+    }
+
+    @Test func aLaterUnloadDoesNotHideMissing() {
+        #expect(ModelLoadStatus.apply(.unloaded, to: .missing) == .missing)
+    }
+
+    @Test func aNewLoadLeavesMissing() {
+        #expect(ModelLoadStatus.apply(.loadingStarted, to: .missing) == .loading)
+        #expect(ModelLoadStatus.apply(.downloading(0.1), to: .missing) == .downloading(0.1))
+    }
+
+    @Test func missingTextAndSetupState() {
+        #expect(ModelLoadState.missing.menuLabel == "Model deleted")
+        #expect(ModelLoadState.missing.menuDetail == "It downloads again when you type")
+        #expect(ModelLoadState.missing.isSetUp == false)
+        #expect(ModelLoadState.missing.canPredict)
+        #expect(ModelLoadState.missing.offersUnloadNow == false)
+    }
 }

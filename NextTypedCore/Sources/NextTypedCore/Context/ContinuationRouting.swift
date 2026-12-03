@@ -10,12 +10,11 @@ public enum ContinuationPlacement: Equatable, Sendable {
     /// SPLIT: the leading words that fit are painted inline on the caret line (a single line that
     /// never wraps), the overflow goes into the below-line bubble. The Electron marker path's
     /// partial-fit band — inline there must never wrap (the wrapped line's glyph margin is
-    /// unreadable), but a fitting head is still worth showing where the text actually is
-    /// .
+    /// unreadable), but a fitting head is still worth showing where the text actually is.
     case splitInlineAndBubble
 }
 
-/// The inline-vs-bubble routing for a continuation ghost (two presentation modes).
+/// The inline-vs-bubble routing for a continuation ghost.
 public enum ContinuationRouting {
     /// Decide the placement for a continuation.
     ///
@@ -27,7 +26,6 @@ public enum ContinuationRouting {
     /// - `usesMarkerGeometry` + no room for a meaningful inline chunk (`!roomForMeaningfulInline`, the
     ///   RELAXED threshold): on the Electron/Chromium **text-marker path** a wrapped line's left margin
     ///   is not reliably readable (the glyph margin only surfaces at a `loc==0`-with-text read, which the
-    ///   type-forward flow never produces; every char-0 marker route is dead),
     ///   so a continuation that would wrap lands its tail a hair left of the text. We tolerate that when a
     ///   meaningful leading chunk still shows inline, and only fall back to the bubble when the caret is
     ///   so close to the right edge that inline would wrap almost immediately. **This is the
@@ -37,14 +35,17 @@ public enum ContinuationRouting {
     /// - `usesMarkerGeometry` + a meaningful chunk fits but the WHOLE ghost doesn't (`roomForMeaningfulInline
     ///   && !fitsInline`, the partial-fit band) → `splitInlineAndBubble`: paint the fitting head inline
     ///   (the caret x IS glyph-accurate) and spill the rest into the bubble, so inline **never wraps** on
-    ///   the marker path (the leftover "unschöner Umbruch" that survived /05).
+    ///   the marker path.
     /// - otherwise `inlineWrapped` (fits, or wraps into empty space below with a known CFRange margin).
     ///
     /// `fitsInline` / `roomForMeaningfulInline` are the App's geometry measurements (does the whole
     /// ghost / its leading ~2 words fit in the caret line's remaining width?); everything else is a
-    /// surface-independent boolean, so the whole routing is pure.
+    /// surface-independent boolean, so the whole routing is pure. `preference` `.alwaysBubble` routes
+    /// every continuation to the bubble before any other rule.
     public static func placement(hasTextToRight: Bool, hasTextBelow: Bool, usesMarkerGeometry: Bool,
-                                 fitsInline: Bool, roomForMeaningfulInline: Bool) -> ContinuationPlacement {
+                                 fitsInline: Bool, roomForMeaningfulInline: Bool,
+                                 preference: PresentationPreference = .automatic) -> ContinuationPlacement {
+        if preference == .alwaysBubble { return .bubble }   // the app's Ghost style forces the bubble
         if hasTextToRight { return .bubble }
         if hasTextBelow && !fitsInline { return .bubble }                    // wrap would cover text below
         if usesMarkerGeometry && !roomForMeaningfulInline { return .bubble } // near right edge → immediate wrap

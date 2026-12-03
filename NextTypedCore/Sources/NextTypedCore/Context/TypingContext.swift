@@ -16,43 +16,42 @@ public struct TypingContext: Equatable, Sendable {
     /// NOT re-read per keystroke (latency). `nil` until the hardening pass adds it.
     public var windowContext: String?
 
-    /// **Reply-context**: the interlocutor's most-recent turn on a reply surface (Claude's last
-    /// message, the email being answered) — the highest-value context when writing a reply, and precisely
-    /// what the focused field does NOT contain. Harvested by a separate targeted-descent AX path, cached
-    /// with turn-level freshness, and injected as its own prompt-front segment (after `windowContext`,
-    /// immediately before the prefix). A *context-input* source: activity-scoped, never learned.
-    /// `nil` when the surface isn't a known reply surface or no interlocutor turn is positively matched.
+    /// **Reply-context**: the interlocutor's most-recent turn on a reply surface (Claude's last message,
+    /// the email being answered) — the highest-value context when writing a reply, and precisely what the
+    /// focused field does NOT contain. Harvested by a separate targeted-descent AX path, cached with
+    /// turn-level freshness, and injected as its own prompt-front segment (after `windowContext`,
+    /// immediately before the prefix). A *context-input* source: activity-scoped, never learned. `nil` when
+    /// the surface isn't a known reply surface or no interlocutor turn is positively matched.
     public var replyContext: String?
 
     /// **Clipboard context**: the scrubbed, capped text the user copied within the last 120 s, decided by
-    /// `ClipboardContextPolicy` and injected as its own prompt-front segment directly before the
-    /// focused document. A *context-input* source, opt-in, never stored, never learned
-    /// from. `nil` when the toggle is off (the default) or the policy skipped the clipboard, which
-    /// keeps the prompt byte-identical to today's.
+    /// `ClipboardContextPolicy` and injected as its own prompt-front segment directly before the focused
+    /// document. A *context-input* source, opt-in, never stored, never learned from. `nil` when the
+    /// toggle is off (the default) or the policy skipped the clipboard, which keeps the prompt
+    /// byte-identical to today's.
     public var clipboardContext: String?
 
-    /// **Screen-context OCR**: text read from the *pixels* rather than the AX tree, in its
-    /// two roles — the ambient reference window(s) and the focused-window fill used where AX is blind.
-    /// Produced by `ScreenOCRContextProvider`, off by default behind its own Screen-Recording
-    /// permission. A *context-input* source: whole-screen capture, scrubbed, activity-scoped,
-    /// never learned, never persisted. `nil` whenever OCR is disabled — which is the default, and makes
-    /// the no-OCR prompt byte-identical to today's.
+    /// **Screen-context OCR**: text read from the *pixels* rather than the AX tree, in its two roles —
+    /// the ambient reference window(s) and the focused-window fill used where AX is blind. Produced by
+    /// `ScreenOCRContextProvider`, off by default behind its own Screen-Recording permission. A
+    /// *context-input* source: whole-screen capture, scrubbed, activity-scoped, never learned, never
+    /// persisted. `nil` whenever OCR is disabled — which is the default, and makes the no-OCR prompt
+    /// byte-identical to today's.
     public var ocrContext: OCRContext?
 
-    /// **Style profile**: exemplars of the user's *own* past writing, selected once per
-    /// context switch and frozen for the typing burst, injected front-most. The only *style-forming*
-    /// source: learned from own-inserted text only, encrypted at rest, user-resettable.
-    /// `nil` when the feature is off (the default until the eval GO), the profile is too small to prime
-    /// with, or the selection hasn't been frozen yet — in all three cases the prompt is byte-identical to
-    /// the no-personalization path.
+    /// **Style profile**: exemplars of the user's *own* past writing, selected once per context switch
+    /// and frozen for the typing burst, injected front-most. The only *style-forming* source: learned
+    /// from own-inserted text only, encrypted at rest, user-resettable. `nil` when the feature is off
+    /// (the default until the eval GO), the profile is too small to prime with, or the selection hasn't
+    /// been frozen yet — in all three cases the prompt is byte-identical to the no-personalization path.
     public var personalization: String?
 
     /// Length of the host's **selected-text range**, in characters — `0` for the ordinary collapsed
     /// caret. Drives the `SelectionGate`: while something is selected there is no continuation, because
     /// the next keystroke replaces the selection and the ghost would be continuing a text that is about
-    /// to cease existing. Read from the same `kAXSelectedTextRange` the
-    /// caret index comes from, whose `length` used to be discarded one line before use. `0` also stands
-    /// for *AX exposed no range*, so unreadable data never suppresses.
+    /// to cease existing. Read from the same `kAXSelectedTextRange` the caret index comes from, whose
+    /// `length` used to be discarded one line before use. `0` also stands for *AX exposed no range*, so
+    /// unreadable data never suppresses.
     public var selectionLength: Int
 
     /// Bundle ID of the focused app, for per-app policy and tuning.
@@ -67,10 +66,15 @@ public struct TypingContext: Equatable, Sendable {
     /// ``PredictionInputs``.
     public var siteHost: String?
 
-    /// The language verdict for the paragraph tail, stamped by `ContextAssembler` only
-    /// when the user switched a language off. Gate-only like ``siteHost``: it never reaches the prompt,
-    /// so it stays out of ``PredictionInputs``. `nil` when no language is switched off.
+    /// The language verdict for the paragraph tail, stamped by `ContextAssembler` only when the user
+    /// switched a language off. Gate-only like ``siteHost``: it never reaches the prompt, so it stays
+    /// out of ``PredictionInputs``. `nil` when no language is switched off.
     public var languageVerdict: LanguageVerdict?
+
+    /// The language of the paragraph tail when the App identified it as English or German, `nil`
+    /// otherwise. Gate-only like ``languageVerdict``: it picks the cue list of the "my details" offer
+    /// and never reaches the prompt, so it stays out of ``PredictionInputs``.
+    public var cueLanguage: CueLanguage?
 
     public init(
         textBeforeCaret: String,
@@ -84,7 +88,8 @@ public struct TypingContext: Equatable, Sendable {
         bundleID: String? = nil,
         field: FieldDescriptor? = nil,
         siteHost: String? = nil,
-        languageVerdict: LanguageVerdict? = nil
+        languageVerdict: LanguageVerdict? = nil,
+        cueLanguage: CueLanguage? = nil
     ) {
         self.textBeforeCaret = textBeforeCaret
         self.textAfterCaret = textAfterCaret
@@ -98,25 +103,26 @@ public struct TypingContext: Equatable, Sendable {
         self.field = field
         self.siteHost = siteHost
         self.languageVerdict = languageVerdict
+        self.cueLanguage = cueLanguage
     }
 
     /// Everything about this context that could change **what would be predicted** — the redundancy
     /// comparison, extracted so the enumeration lives next to the fields it enumerates.
     ///
-    /// The rule, which used to exist only as five hand-written `&&` clauses in `SuggestionSession`
-    /// : **every field that reaches the prompt participates; a field that
-    /// only feeds a gate does not.** The same defect had already been found and fixed twice — once for
-    /// `windowContext`, once for `personalization` — each time for the one field in
-    /// hand, so each context source added since started out excluded and silently replayed a stale
-    /// suggestion after a caret move.
+    /// The rule, which used to exist only as five hand-written `&&` clauses in `SuggestionSession`: **every
+    /// field that reaches the prompt participates; a field that only feeds a gate does not.** The same defect
+    /// had already been found and fixed twice — once for `windowContext`, once for `personalization` — each
+    /// time for the one field in hand, so each context source added since started out excluded and silently
+    /// replayed a stale suggestion after a caret move.
     ///
-    /// The prompt-reaching set is exactly `PromptFront.assemble`'s parameter list (prefix,
-    /// personalization, windowContext, ocrFocusedFill, ocrAmbient, replyContext, clipboard) plus the two fields that
-    /// select *which* prompt is built at all: `textAfterCaret`, which becomes the FIM suffix `S` and
-    /// decides the `FIMSite` route, and `bundleID`, the surface identity behind per-app policy.
-    /// Deliberately **out**: ``selectionLength``, ``siteHost``, ``languageVerdict`` and ``field``, which drive `SelectionGate` and
-    /// `FieldSizeGate` — they decide whether a suggestion is *shown*, never what it would say, so a change
-    /// in either must not spend an inference. `AcceptanceKey`-level state is out for the same reason.
+    /// The prompt-reaching set is exactly `PromptFront.assemble`'s parameter list (prefix, personalization,
+    /// windowContext, ocrFocusedFill, ocrAmbient, replyContext, clipboard) plus the two fields that select
+    /// *which* prompt is built at all: `textAfterCaret`, which becomes the FIM suffix `S` and decides the
+    /// `FIMSite` route, and `bundleID`, the surface identity behind per-app policy. Deliberately **out**:
+    /// ``selectionLength``, ``siteHost``, ``languageVerdict``, ``cueLanguage`` and ``field``, which drive
+    /// `SelectionGate` and `FieldSizeGate` — they decide whether a suggestion is *shown*, never what it would
+    /// say, so a change in either must not spend an inference. `AcceptanceKey`-level state is out for the
+    /// same reason.
     ///
     /// Adding a field to `TypingContext` that reaches the prompt means adding it here; `SuggestionSessionTests`
     /// pins one case per field so the omission fails a test instead of passing silently.

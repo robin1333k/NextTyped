@@ -1,4 +1,5 @@
 import AppKit
+import NextTypedCore
 
 /// Draws the overlay content:
 ///  - `.continuation`: gray ghost text after the caret (inline), or readable text inside
@@ -33,10 +34,83 @@ final class GhostOverlayView: NSView {
     var firstLineIndent: CGFloat = 0 {
         didSet { invalidateIntrinsicContentSize(); needsDisplay = true }
     }
+    /// `higher` swaps the faint ghost colour for one that reaches 4.5:1 against its background.
+    var contrast: GhostContrast = .standard {
+        didSet { needsDisplay = true }
+    }
+    /// Size step for the bubble's text. The inline ghost keeps the host font.
+    var bubbleScale: Double = 1.0 {
+        didSet { invalidateIntrinsicContentSize(); needsDisplay = true }
+    }
+    /// The ghost and bubble colours measured from the host (opt-in appearance matching). `nil` keeps
+    /// the system colours, which is what every paint does with the toggle off.
+    var hostStyle: GhostStyle? {
+        didSet { needsDisplay = true }
+    }
     private let bubblePadding = NSSize(width: 8, height: 4)
 
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { false }
+
+    /// The font the text is drawn in: the host-matched font, enlarged in the bubble only.
+    private var drawFont: NSFont {
+        guard isBubble, bubbleScale != 1 else { return matchedFont }
+        return NSFont(descriptor: matchedFont.fontDescriptor, size: matchedFont.pointSize * bubbleScale)
+            ?? matchedFont
+    }
+
+    private var isDarkAppearance: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    /// The ghost colour for the current contrast level. `standard` is the colour the overlay always
+    /// used. `higher` is opaque and reaches 4.5:1 against the bubble chip or the window background.
+    var ghostTextColour: NSColor {
+        if let ghost = hostStyle?.ghost { return hostGhostColour(ghost) }
+        let standard = isBubble
+            ? NSColor.secondaryLabelColor
+            : NSColor.secondaryLabelColor.withAlphaComponent(0.55)
+        guard contrast == .higher else { return standard }
+        var base = GhostReadability.RGB(r: 0.5, g: 0.5, b: 0.5)
+        var chip = GhostReadability.fallbackBackground(isDark: isDarkAppearance)
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            if let c = NSColor.secondaryLabelColor.usingColorSpace(.sRGB) {
+                base = .init(r: Double(c.redComponent), g: Double(c.greenComponent), b: Double(c.blueComponent))
+            }
+            if isBubble, let c = NSColor.controlBackgroundColor.usingColorSpace(.sRGB) {
+                chip = .init(r: Double(c.redComponent), g: Double(c.greenComponent), b: Double(c.blueComponent))
+            }
+        }
+        let out = GhostReadability.colour(base, over: chip, level: .higher)
+        return NSColor(srgbRed: out.r, green: out.g, blue: out.b, alpha: 1)
+    }
+
+    /// The measured ghost colour. The higher contrast level moves it toward black or white until it
+    /// reaches 4.5:1 against the measured background (the bubble fill stands in for it).
+    private func hostGhostColour(_ ghost: GhostStyle.RGBA) -> NSColor {
+        let base = GhostReadability.RGB(r: ghost.r, g: ghost.g, b: ghost.b)
+        guard contrast == .higher else {
+            return NSColor(srgbRed: ghost.r, green: ghost.g, blue: ghost.b, alpha: ghost.a)
+        }
+        let backdrop = hostStyle?.bubble.map { GhostReadability.RGB(r: $0.r, g: $0.g, b: $0.b) }
+            ?? GhostReadability.fallbackBackground(isDark: isDarkAppearance)
+        let out = GhostReadability.colour(base, over: backdrop, level: .higher)
+        return NSColor(srgbRed: out.r, green: out.g, blue: out.b, alpha: 1)
+    }
+
+    /// The bubble chip fill: the measured one, or the system control background.
+    private var bubbleFill: NSColor {
+        if let b = hostStyle?.bubble { return NSColor(srgbRed: b.r, green: b.g, blue: b.b, alpha: b.a) }
+        return NSColor.controlBackgroundColor.withAlphaComponent(0.98)
+    }
+
+    /// `ghostTextColour` as `#RRGGBBAA` in sRGB, for the harness.
+    var ghostTextHex: String {
+        guard let c = ghostTextColour.usingColorSpace(.sRGB) else { return "" }
+        func b(_ v: CGFloat) -> Int { Int((v * 255).rounded()) }
+        return String(format: "#%02X%02X%02X%02X", b(c.redComponent), b(c.greenComponent),
+                      b(c.blueComponent), b(c.alphaComponent))
+    }
 
     private func baseString() -> NSAttributedString {
         switch presentation {
@@ -47,11 +121,9 @@ final class GhostOverlayView: NSView {
             // In the bubble the text sits on a solid chip → fully opaque, drop the leading
             // space the engine emits; inline stays faint ghost gray.
             let shown = isBubble ? String(text.drop(while: { $0 == " " })) : text
-            let color = isBubble
-                ? NSColor.secondaryLabelColor
-                : NSColor.secondaryLabelColor.withAlphaComponent(0.55)
+            let color = ghostTextColour
             return NSAttributedString(string: shown, attributes: [
-                .font: matchedFont,
+                .font: drawFont,
                 .foregroundColor: color,
             ])
 
@@ -67,21 +139,29 @@ final class GhostOverlayView: NSView {
             let result = NSMutableAttributedString()
             if !prefix.isEmpty {
                 result.append(NSAttributedString(string: prefix, attributes: [
-                    .font: matchedFont,
-                    .foregroundColor: isBubble ? NSColor.secondaryLabelColor : NSColor.clear,
+                    .font: drawFont,
+                    .foregroundColor: isBubble ? ghostTextColour : NSColor.clear,
                 ]))
             }
             if !wrong.isEmpty {
                 result.append(NSAttributedString(string: wrong, attributes: [
-                    .font: matchedFont,
+                    .font: drawFont,
                     .foregroundColor: isBubble ? NSColor.systemRed : NSColor.clear,
                     .strikethroughStyle: NSUnderlineStyle.single.rawValue,
                     .strikethroughColor: NSColor.systemRed,
                 ]))
             }
             if !fixed.isEmpty {
-                result.append(NSAttributedString(string: (wrong.isEmpty ? "" : " ") + fixed, attributes: [
-                    .font: matchedFont,
+                // Bubble: a plain space reads as two words. Inline the host's own letters sit under the
+                // strike, so only a thin gap (a zero-width run carrying a kern, which a strike skips) separates them.
+                if !wrong.isEmpty && !isBubble {
+                    result.append(NSAttributedString(string: "\u{200B}", attributes: [
+                        .font: drawFont,
+                        .kern: CorrectionPlacement.inlineGap(pointSize: Double(drawFont.pointSize)),
+                    ]))
+                }
+                result.append(NSAttributedString(string: (wrong.isEmpty || !isBubble ? "" : " ") + fixed, attributes: [
+                    .font: drawFont,
                     .foregroundColor: NSColor.systemGreen,
                 ]))
             }
@@ -132,7 +212,7 @@ final class GhostOverlayView: NSView {
             let rect = bounds.insetBy(dx: 0.5, dy: 0.5)
             let radius = min(8, rect.height / 2)
             let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-            NSColor.controlBackgroundColor.withAlphaComponent(0.98).setFill()
+            bubbleFill.setFill()
             path.fill()
             path.lineWidth = 1
             NSColor.separatorColor.setStroke()

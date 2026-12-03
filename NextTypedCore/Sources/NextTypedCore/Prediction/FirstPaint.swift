@@ -1,5 +1,4 @@
-/// **First-paint streaming**: the part of a running decode
-/// that may be painted before the decode ends.
+/// **First-paint streaming**: the part of a running decode that may be painted before the decode ends.
 ///
 /// The decode loop asks this after every token. Once the first `words` words are finished (a later word
 /// has started, so none of them can still grow), the engine hands them out once; the reducer paints

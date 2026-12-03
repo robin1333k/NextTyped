@@ -37,15 +37,14 @@ import Testing
         #expect(verdict.text == " sie zögerte und")   // cut before "war", no trailing gap left
     }
 
-    /// **The coupling that keeps the branch above unreachable in the running product**
-    /// . A match anchored at buffer index ≥ 1 never extends backwards over the
-    /// seam, so its length is bounded by the words left in the buffer — at most `maxWords - 1`. While
-    /// that is below the bar, only the seam-spanning shape is ever refused and the guard is binary.
+    /// **The coupling that keeps the branch above unreachable in the running product**. A match
+    /// anchored at buffer index ≥ 1 never extends backwards over the seam, so its length is bounded
+    /// by the words left in the buffer — at most `maxWords - 1`. While that is below the bar, only
+    /// the seam-spanning shape is ever refused and the guard is binary.
     ///
     /// Derived from **both** constants, never from the arithmetic written out: raising the decode cap
     /// or lowering the threshold fails here rather than silently waking a branch no runtime path
-    /// covers. When it does fail, that is not a bug — it is the moment the head-keeping trim becomes
-    /// live and needs a scenario, plus a correction to this test.
+    /// covers.
     @Test func theHeadKeepingTrimCannotFireWhileTheBufferCapDoesNotExceedTheBar() {
         #expect(ContinuationBuffer.maxWords - 1 < LongRangeCopyGuard.thresholdTokens)
 
@@ -60,10 +59,8 @@ import Testing
         #expect(verdict.text == candidate)   // no head kept, because nothing was cut
     }
 
-    /// Case D, pinned so a later tidy-up cannot silently remove it: a tail that
-    /// repeats itself near the caret **is** refused, even though the only available match overlaps the
-    /// region it is compared against and the document holds no earlier source. Overlapping occurrences
-    /// are in the guard's definition of a copy — periodicity means the run genuinely occurs twice.
+    /// Overlapping occurrences are in the guard's definition of a copy — periodicity means the run
+    /// genuinely occurs twice.
     @Test func aSelfRepeatingTailIsRefusedEvenWithNoEarlierSource() {
         let prefix = "Er sagte ja ja ja ja ja ja ja ja"
         let verdict = LongRangeCopyGuard.apply(to: " ja ja", textBeforeCaret: prefix)

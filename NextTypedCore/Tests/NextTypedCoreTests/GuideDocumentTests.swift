@@ -15,11 +15,11 @@ struct GuideDocumentTests {
 
     @Test("Bold, inline code and a link become spans without their markers")
     func inline() {
-        let doc = GuideDocument(markdown: "Switch **Launch at login** off, run `rm -r x`, see [ADR-0003](adr/0003.md).")
+        let doc = GuideDocument(markdown: "Switch **Launch at login** off, run `rm -r x`, see [the privacy note](privacy.md).")
         #expect(doc.blocks == [
             .paragraph([
                 .text("Switch "), .bold("Launch at login"), .text(" off, run "), .code("rm -r x"),
-                .text(", see "), .link(text: "ADR-0003", destination: "adr/0003.md"), .text("."),
+                .text(", see "), .link(text: "the privacy note", destination: "privacy.md"), .text("."),
             ])
         ])
     }
@@ -83,9 +83,9 @@ struct GuideDocumentTests {
 
     @Test("A cell may hold a link with a pipe-free destination")
     func tableLink() {
-        let doc = GuideDocument(markdown: "| A | B |\n| --- | --- |\n| x | [ADR-0003](adr/0003.md). |")
+        let doc = GuideDocument(markdown: "| A | B |\n| --- | --- |\n| x | [the privacy note](privacy.md). |")
         guard case .table(_, let rows) = doc.blocks.first else { Issue.record("no table"); return }
-        #expect(rows == [[[.text("x")], [.link(text: "ADR-0003", destination: "adr/0003.md"), .text(".")]]])
+        #expect(rows == [[[.text("x")], [.link(text: "the privacy note", destination: "privacy.md"), .text(".")]]])
     }
 
     @Test("No block keeps Markdown syntax in its text")
@@ -99,7 +99,7 @@ struct GuideDocumentTests {
         }
     }
 
-    @Test("The shipped guides parse: the 25 table lines of compatibility.md become tables and no block keeps raw syntax")
+    @Test("The shipped guides parse: the 26 table lines of compatibility.md become tables and no block keeps raw syntax")
     func shippedGuides() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -110,7 +110,7 @@ struct GuideDocumentTests {
             if case .table(_, let rows) = block { return total + rows.count + 2 } else { return total }
         }
         // 25 raw table lines: each table is one header line, one separator line and its body rows.
-        #expect(rowCount == 25)
+        #expect(rowCount == 26)
         for block in compat.blocks + uninstall.blocks {
             if case .code = block { continue }
             #expect(!block.plainText.contains("**"))

@@ -1,18 +1,17 @@
 import ApplicationServices
 import AppKit
 
-/// Authoritative caret-moved / focus-changed trigger via `AXObserver`
-/// (the "regenerate, don't discard" model).
+/// Authoritative caret-moved / focus-changed trigger via `AXObserver` (the "regenerate).
 ///
-/// `kAXSelectedTextChangedNotification` (registered on the *focused* element) signals
-/// that the caret moved, with the settled position then readable via AX — the trigger
-/// for proactive regeneration AND the replacement for the old fixed ~12 ms post-`Tab`
-/// re-render delay. `kAXFocusedUIElementChangedNotification` (on the *application*
-/// element) drives the Esc-mute reset on focus change and re-points selection
-/// observation at the new element. `kAXFocusedWindowChangedNotification` does the same for a NEW
-/// window in the SAME app (⌘N in TextEdit), which never delivers a focused-element notification —
-/// a window change is a context boundary exactly like an element change (harness scenario
-/// `personalization-learns`); `kAXWindowCreatedNotification` only re-points (creation precedes focus).
+/// `kAXSelectedTextChangedNotification` (registered on the *focused* element) signals that the caret
+/// moved, with the settled position then readable via AX — the trigger for proactive regeneration AND the
+/// replacement for the old fixed ~12 ms post-`Tab` re-render delay.
+/// `kAXFocusedUIElementChangedNotification` (on the *application* element) drives the Esc-mute reset on
+/// focus change and re-points selection observation at the new element.
+/// `kAXFocusedWindowChangedNotification` does the same for a NEW window in the SAME app (⌘N in TextEdit),
+/// which never delivers a focused-element notification — a window change is a context boundary exactly
+/// like an element change (harness scenario `personalization-learns`); `kAXWindowCreatedNotification`
+/// only re-points (creation precedes focus).
 ///
 /// **The launch race (-25204).** `AXObserverAddNotification` on the *application* element fails with
 /// `kAXErrorCannotComplete` (-25204) while the target app is still LAUNCHING — exactly the case that
@@ -31,10 +30,9 @@ import AppKit
 /// observer source is added to the main run loop, so callbacks arrive on the main
 /// thread and hop onto the main actor via `MainActor.assumeIsolated`.
 ///
-/// RUNTIME-VERIFY: every behavior here — whether the notification fires, on which
-/// element, and its timing relative to the host's own caret update — can only be
-/// confirmed on a running, Accessibility-granted build in real apps
-/// (TextEdit/Mail/Notes/Safari). Electron/Chrome may not fire it at all; the loop then
+/// RUNTIME-VERIFY: every behavior here — whether the notification fires, on which element, and its timing
+/// relative to the host's own caret update — can only be confirmed on a running, Accessibility-granted
+/// build in real apps (TextEdit/Mail/Notes/Safari). Electron/Chrome may not fire it at all; the loop then
 /// degrades to typing-driven regen.
 @MainActor
 final class AXFocusObserver {
@@ -92,14 +90,14 @@ final class AXFocusObserver {
         acLog("[focus]: rebuild frontmost=%@ pid=%d observed=%d", app.bundleIdentifier ?? "?", pid, observedPID)
         #endif
         if pid == observedPID, observer != nil { return }   // already observing this app
-        // ⌘-Tab to another app never delivers app A's focused-element notification, so the
-        // in-app focus-change teardown (clear the ghost + Esc-mute reset + KV `contextSwitch`)
-        // that `handle(kAXFocusedUIElementChangedNotification)` runs is skipped — the previous
-        // app's ghost floats over the new app until an unrelated event tears it down. Fire the
-        // same `onFocusChanged` callback here on a genuine pid change, EARLY (after `teardown()`,
+        // ⌘-Tab to another app never delivers app A's focused-element notification, so the in-app
+        // focus-change teardown (clear the ghost + Esc-mute reset + KV `contextSwitch`) that
+        // `handle(kAXFocusedUIElementChangedNotification)` runs is skipped — the previous app's
+        // ghost floats over the new app until an unrelated event tears it down. Fire the same
+        // `onFocusChanged` callback here on a genuine pid change, EARLY (after `teardown()`,
         // before the fallible observer rebuild), so the stale ghost is cleared even when the new
-        // app can't be observed. `observedPID != 0` excludes the first `start()` registration
-        // (no previous app, no ghost to clear); the `pid == observedPID && observer == nil` retry
+        // app can't be observed. `observedPID != 0` excludes the first `start()` registration (no
+        // previous app, no ghost to clear); the `pid == observedPID && observer == nil` retry
         // path is likewise excluded.
         let isAppSwitch = observedPID != 0 && pid != observedPID   // capture BEFORE teardown() zeroes observedPID
         teardown()
@@ -129,7 +127,7 @@ final class AXFocusObserver {
         //     view first responder WITHOUT a focused-element notification — only the window-level ones
         //     fire. Without these the selection notification was never registered for an app launched
         //     after us, so the post-insert echo (`hostEcho`) never arrived and type-along / Tab left the
-        //     ghost stale (harness scenario smart-advance). Both re-point at the focused
+        //     ghost stale (harness, scenario smart-advance). Both re-point at the focused
         //     element; the focused-window one additionally counts as a focus change (see `handle`),
         //     which is what a ⌘N-in-TextEdit context switch is (scenario `personalization-learns`).
         // These fail with -25204 while the app is still launching — hence the retry ladder below.
@@ -235,6 +233,13 @@ final class AXFocusObserver {
         AXObserverAddNotification(obs, element, kAXSelectedTextChangedNotification as CFString, refcon)
     }
 
+    #if DEBUG
+    /// Runs the focused-element branch once more, as a host does when it re-notifies an unmoved focus.
+    func renotifyFocusedElementForHarness() {
+        handle(kAXFocusedUIElementChangedNotification as String)
+    }
+    #endif
+
     private func handle(_ notification: String) {
         #if DEBUG
         acLog("[focus]: notification %@", notification)
@@ -243,12 +248,9 @@ final class AXFocusObserver {
             onCaretMoved?()
         } else if notification == (kAXFocusedUIElementChangedNotification as String) {
             // Hosts re-notify focus for things that are not focus changes — TextEdit emits two of these
-            // on a ⌘A, ~100 ms apart. This branch used to fire the fan-out unconditionally, so a
-            // re-notification that changed nothing tore down the ghost, threw away the KV cache
-            // (`contextSwitch` → `invalidateKVCache, flushCache`) and re-selected the style segment that
-            // personalization freezes for the burst. Only the first of those three is visible, which is why
-            // it read as a ⌘A quirk. De-duplicated on the SAME
-            // positive-proof predicate the focused-window branch below has always used.
+            // on a ⌘A, ~100 ms apart. Only the first of those three is visible, which is why it read as
+            // a ⌘A quirk. De-duplicated on the SAME positive-proof predicate the focused-window branch
+            // below has always used.
             let previous = focusedElement
             // Re-point on EVERY notification, de-duplicated or not: it re-registers the selection
             // notification, and skipping it trades this bug for the -25204 registration blindness above.
@@ -258,10 +260,10 @@ final class AXFocusObserver {
             // A NEW document window in the SAME app (⌘N in TextEdit) delivers only the window-level
             // notifications — never `kAXFocusedUIElementChangedNotification` — so without this the
             // context boundary was missed entirely: the previous document's ghost was never cleared,
-            // the KV `contextSwitch` never fired, and personalization never committed (no
-            // `[style]: commit`). Found by the runtime harness (scenario
-            // `personalization-learns`). A focused-window change IS a focus change: new window, new
-            // field, fresh start — so re-point the selection notification AND fire `onFocusChanged`.
+            // the KV `contextSwitch` never fired, and personalization never committed (no `[style]:
+            // commit`). Found by the runtime harness (scenario `personalization-learns`). A
+            // focused-window change IS a focus change: new window, new field, fresh start — so
+            // re-point the selection notification AND fire `onFocusChanged`.
             let previous = focusedElement
             registerSelectionOnFocusedElement()   // re-point at the new window's focused element
             fireFocusChangedUnlessUnmoved(from: previous, source: "focused-window")
@@ -273,10 +275,6 @@ final class AXFocusObserver {
     }
 
     /// Fire the focus-change fan-out unless the focused element is **provably** the same one as before.
-    ///
-    /// One predicate for both notification branches, deliberately: two focus-identity rules that can
-    /// disagree is a defect one layer up — the focused-window branch
-    /// carried this treatment while the focused-element branch, which fires far more often, had none.
     ///
     /// Skip only on a POSITIVE proof of sameness: an unreadable element (either side nil) counts as
     /// changed. Never missing a real boundary beats avoiding a redundant, idempotent clear — which is

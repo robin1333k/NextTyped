@@ -53,8 +53,8 @@ public enum EnablementVerdict: Sendable, Equatable {
 }
 
 extension EnablementVerdict {
-    /// The typed context rejection this verdict stands for: `nil` when enabled, `globalOff`
-    /// for the master switch (`pause`), `appOff` for every other reason.
+    /// The typed context rejection this verdict stands for: `nil` when enabled, `globalOff` for the
+    /// master switch (`pause`), `appOff` for every other reason.
     public var rejection: ContextRejection? {
         switch self {
         case .enabled: return nil
@@ -80,7 +80,7 @@ public struct AppEnablementPolicy: Sendable {
         "io.alacritty",
         "net.kovidgoyal.kitty",
         // Password managers — sensitive, and full of secure fields. Their search, notes and custom
-        // fields are not `AXSecureTextField`, so the field-level guard does not cover them.
+        // fields are not `AXSecureTextField`, so the field-level guard does not cover them (CT-84).
         "com.1password.1password",
         "com.agilebits.onepassword7",
         "com.bitwarden.desktop",
@@ -105,9 +105,8 @@ public struct AppEnablementPolicy: Sendable {
         "com.hnc.Discord",
         // Native code editors / IDEs — the editor is an `AXTextArea`, so the field-size gate
         // *allows* it, but the content is source code: a prose continuation is wrong there and
-        // Tab collides with the editor's own completion/indent. A bundle-ID list
-        // is a stopgap; the real fix is editor/content detection,
-        // which is not built yet.
+        // Tab collides with the editor's own completion/indent. A bundle-ID list is a stopgap;
+        // the real fix is editor/content detection.
         "com.apple.dt.Xcode",
         "com.sublimetext.4",
         "com.sublimetext.3",
@@ -130,7 +129,7 @@ public struct AppEnablementPolicy: Sendable {
     /// Per-app explicit overrides: `true` = force-on, `false` = force-off.
     public var overrides: [String: Bool]
     public var defaultMode: DefaultMode
-    /// Per-website choices. Consulted only when the surface has a host.
+    /// Per-website choices (CT-39). Consulted only when the surface has a host.
     public var siteRules: [SiteRule]
     private let blocklist: Set<String>
 

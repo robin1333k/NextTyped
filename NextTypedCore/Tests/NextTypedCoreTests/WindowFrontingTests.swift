@@ -33,8 +33,6 @@ struct WindowFrontingTests {
 
     @Test("A fully covered window is occluded even though the app is active and it is key")
     func coveredIsOccluded() {
-        // This is the silent failure: the old guard read `NSApp.isActive` only, saw
-        // true, and reported success on precisely this state.
         let covered = state(active: true, key: true, unoccluded: false)
         #expect(WindowFronting.verdict(covered) == .occluded)
         #expect(WindowFronting.needsEscalation(covered))

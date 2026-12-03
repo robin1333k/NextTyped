@@ -159,7 +159,7 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The tile table. Red is reserved for errors and destructive actions, so no tile uses it.
+    /// The tile table of spec. Red is reserved for errors and destructive actions, so no tile uses it.
     var symbol: String {
         switch self {
         case .setup:   "checkmark.shield"
@@ -184,7 +184,6 @@ enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The gray-blue tile: the system gray blended with the system blue.
     private static let grayBlue = Color(nsColor: NSColor.systemGray.blended(withFraction: 0.45, of: .systemBlue)
                                         ?? .systemGray)
 }
@@ -240,7 +239,7 @@ private struct SidebarCountBadge: View {
     }
 }
 
-/// Reaches the hosting `NSWindow` to give the Settings window a chrome with a transparent,
+/// Reaches the hosting `NSWindow` to give the Settings window its chrome: a transparent,
 /// full-size-content titlebar with a hidden title, so the sidebar runs to the top edge and the window
 /// controls float over it (instead of the default centered title + split-view toggle button).
 // Not `private`: `MenuBarContent` calls `Coordinator.frontFromMenu()` after `openSettings()`,
@@ -339,6 +338,7 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
             Self.settingsWindow = window
             guard observed !== window else { return }
             observed = window
+            DockPresenceController.trackClose(of: window)
             keyObserver.map(NotificationCenter.default.removeObserver)
             // A reopen reuses the same `NSWindow`, so a one-shot activation would only fix the first
             // open. SwiftUI makes the window key when it re-orders it in — riding that gets the app
@@ -423,8 +423,10 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
         }
         #endif
 
-        /// Bring the Settings window in front of whatever the user is looking at, **without** a Dock
-        /// icon and **without** floating above everything afterwards.
+        /// Bring the Settings window in front of whatever the user is looking at, **without**
+        /// floating above everything afterwards. The app shows a Dock icon and a Cmd-Tab entry while
+        /// the window is open and drops both when the last of its windows closes
+        /// (`DockPresenceController`), so the window can be found with Cmd-Tab.
         ///
         /// Why this is needed at all: NextTyped is an `LSUIElement` agent, and an accessory app is
         /// **not activated** when a scene opens from `MenuBarExtra`. The Settings window is therefore
@@ -433,13 +435,13 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
         /// the scene but exposes no activation hook, so the fix lives with the window instead of the
         /// menu item — which also covers ⌘, and a reopen.
         ///
-        /// Three things changed here on 2026-08-30, each answering a requirement the user set after
-        /// the previous build failed its re-test:
+        /// Three things shape the ordering:
         ///
-        /// - **The `.accessory →.regular` activation-policy bump is gone.** It was the one mechanism
-        ///   that ever got the window to the front, and its price — a Dock icon and a ⌘-Tab entry while
-        ///   Settings is open — is the price the user withdrew. The app stays an agent throughout, so
-        ///   there is no policy to restore on close either and that observer is gone with it.
+        /// - **The activation policy is `.regular` while a window of ours is open** and `.accessory`
+        ///   otherwise. An earlier build dropped that switch because a Dock icon was unwanted; it is
+        ///   wanted again, so Settings can be found with Cmd-Tab. The switch lives in
+        ///   `DockPresenceController`, which counts open windows so a guide window keeps the icon
+        ///   until the last window closes.
         ///
         /// - **`orderFrontRegardless()` replaces the policy bump as the mechanism.** It is the call
         ///   that lets an inactive app put a window on screen, and — unlike `.floating`, which an
@@ -465,6 +467,9 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
         /// judge; reading the state in the same turn proves nothing and did once report a false
         /// failure.
         static func bringToFront(_ window: NSWindow) {
+            // The Dock icon goes first: the policy change has to precede the activation, which the
+            // regular policy is what makes reliable.
+            DockPresenceController.windowOpened(window)
             NSApp.activate()
             place(window)
             verify(window)
@@ -473,8 +478,7 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
         /// Judge one open, escalate once if it fell short, and write the single line that records it.
         /// True while a verification pass is already scheduled for this open. Without it an open
         /// writes **two** lines: the menu path schedules one, and the window becoming key schedules
-        /// another a few milliseconds later. The acceptance criterion is one line
-        /// per open — a grep that counts opens has to count opens.
+        /// another a few milliseconds later.
         private static var verifyPending = false
 
         static func verify(_ window: NSWindow) {

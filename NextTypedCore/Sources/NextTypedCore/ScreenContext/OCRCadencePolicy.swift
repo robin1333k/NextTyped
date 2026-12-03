@@ -1,8 +1,8 @@
 import Foundation
 
-/// **When OCR is allowed to run** — a pure, time-free decision, in the spirit of
-/// `ModelResidencyPolicy`: the App owns the clock and the system event sources, this owns the
-/// rules and is unit-tested by feeding it timestamps.
+/// **When OCR is allowed to run** — a pure, time-free decision, in the spirit of `ModelResidencyPolicy`:
+/// the App owns the clock and the system event sources, this owns the rules and is unit-tested by
+/// feeding it timestamps.
 ///
 /// Why a policy rather than a timer: a full-screen `.accurate` Vision pass costs **0.3–1.0 s** and
 /// *periodic* whole-screen OCR is a measured **20–40 % battery** hog. So a pass has to earn itself:
@@ -14,10 +14,10 @@ import Foundation
 ///   - **skipped** under Low Power Mode and at thermal `.serious`+.
 ///
 /// Everything here is advisory to the *proactive* path only. The predict path never consults it: it
-/// reads the last cached text synchronously and never awaits a pass ("strictly off-path").
+/// reads the last cached text synchronously and never awaits a pass.
 public enum OCRCadencePolicy {
-    /// Timing constants. Measured-later placeholders, grouped so tuning is a
-    /// value edit rather than a logic edit.
+    /// Timing constants. Measured-later placeholders, grouped so tuning is a value edit rather than
+    /// a logic edit.
     public struct Timing: Equatable, Sendable {
         /// Quiet period after the last keystroke before a pass may fire, so OCR never competes with
         /// the first-paint budget mid-burst.
@@ -57,8 +57,6 @@ public enum OCRCadencePolicy {
     public struct Input: Sendable {
         /// OCR is enabled in Settings *and* Screen Recording is granted.
         public var enabled: Bool
-        /// The focused app is not switched off in the per-app policy (the (a) half of the
-        /// coupled per-app switch: an app turned off gets no OCR while it is focused).
         public var appAllowed: Bool
         /// A focused secure text field suppresses the whole capture (scrub-chain guard (ii)).
         public var focusedFieldIsSecure: Bool
@@ -69,7 +67,7 @@ public enum OCRCadencePolicy {
         public var lastPassAt: TimeInterval?
         /// True on a fresh surface (focus moved into a different writing window) — the case the
         /// throttle must not block, or the first prediction in every new context arrives without
-        /// context (the reason a lazy serve-stale cadence was rejected).
+        /// context.
         public var isNewSurface: Bool
         public var now: TimeInterval
 

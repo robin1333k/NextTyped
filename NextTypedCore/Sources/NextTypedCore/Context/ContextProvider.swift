@@ -1,5 +1,5 @@
-/// Why a surface produced no `TypingContext`. Typed so the reducer can log it as a
-/// `[gate]: no-context reason=<token>` line and the menu bar can say it in words.
+/// Why a surface produced no `TypingContext`. Typed so the reducer can log it as a `[gate]: no-context
+/// reason=<token>` line and the menu bar can say it in words.
 ///
 /// `appOff` and `globalOff` come from the enablement verdict (`EnablementVerdict.rejection`); the other
 /// four are decided by the `ContextProvider` at the earliest trust boundary. None of the cases carries
@@ -9,7 +9,7 @@ public enum ContextRejection: String, Sendable, Equatable, CaseIterable {
     case noFocus = "no-focus"
     /// A secure (password) field. Decided by `isSecure` before any value read.
     case secure
-    /// A focused window-chrome control (button, checkbox, menu...).
+    /// A focused window-chrome control (button, checkbox, menu ...).
     case chrome
     /// A focused element with no AX value: the app shares no text (Mail's WebKit compose body).
     case noText = "no-text"
@@ -25,8 +25,9 @@ public enum ContextOutcome: Sendable, Equatable {
     case rejected(ContextRejection)
 }
 
-/// The pluggable seam through which typing context is gathered. Keep this seam clean. The AX-based provider is v1; the
-/// OCR fallback and future personalization slot in here WITHOUT a rewrite.
+/// The pluggable seam through which typing context is gathered. The AX-based
+/// provider is v1; the OCR fallback and future personalization slot in here
+/// WITHOUT a rewrite.
 public protocol ContextProvider: Sendable {
     /// Gather the current typing context, or the reason none is usable — e.g. a
     /// secure/password field (never read), or an app that exposes no text via AX.

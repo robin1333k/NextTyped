@@ -1,7 +1,7 @@
-/// What the last predict run decided about the surface it ran on. The reducer emits one per
-/// handled run as `.surfaceVerdict`. Per-caret gates (running thought, word completion, selection, copy
-/// guard, value gate) change with every keystroke, so they map to `on`: the status says whether the
-/// *field* can show a ghost, not whether this keystroke did.
+/// What the last predict run decided about the surface it ran on. The reducer emits one per handled run
+/// as `.surfaceVerdict`. Per-caret gates (running thought, word completion, selection, copy guard,
+/// value gate) change with every keystroke, so they map to `on`: the status says whether the *field*
+/// can show a ghost, not whether this keystroke did.
 ///
 /// Holds no text, no value length and no window title, and the App never writes it to disk.
 public enum SurfaceVerdict: Sendable, Equatable {
@@ -12,10 +12,20 @@ public enum SurfaceVerdict: Sendable, Equatable {
     /// The context passed but AX gave no caret readout.
     case noCaretGeometry
     case on
+
+    /// The verdict the status line shows after a run reports `incoming`. A small-field verdict from a
+    /// hostless field of an app whose page site is still held (a browser's address bar, which takes the
+    /// read focus when the menu opens) leaves the page field's verdict in place.
+    public static func nextShown(
+        current: SurfaceVerdict?, incoming: SurfaceVerdict, siteHeldFromHostlessField: Bool
+    ) -> SurfaceVerdict {
+        if incoming == .smallField, siteHeldFromHostlessField, let current { return current }
+        return incoming
+    }
 }
 
-/// The one line the menu-bar menu shows under the model label. Pure: the App supplies the
-/// inputs and the words.
+/// The one line the menu-bar menu shows under the model label. Pure: the App supplies the inputs and
+/// the words.
 public enum SurfaceStatus: Sendable, Equatable, CaseIterable {
     case paused
     case accessibilityMissing

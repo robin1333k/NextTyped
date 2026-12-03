@@ -2,8 +2,8 @@ import Testing
 @testable import NextTypedCore
 
 /// Splitting a continuation into the head that fits on the caret line and the overflow that goes into
-/// the below-line bubble. A pure DISPLAY split — the acceptance buffer is
-/// untouched (the `DisplayWindow` pattern).
+/// the below-line bubble. A pure DISPLAY split — the acceptance buffer is untouched (the
+/// `DisplayWindow` pattern).
 @Suite struct ContinuationSplitTests {
     @Test func splitsAtTheWordBoundary() {
         let parts = ContinuationSplit.split(" der Umbruch ist unschön hier", fittingWords: 2)

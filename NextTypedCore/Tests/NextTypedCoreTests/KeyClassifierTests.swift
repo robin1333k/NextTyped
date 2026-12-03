@@ -5,10 +5,10 @@ import Testing
 /// so the keycode/modifier routing is unit-testable. The App still owns the AppKit bits (reading the
 /// CGEvent's keycode/flags and producing the typed character string for the `nil` fall-through).
 ///
-/// The motivating fix: a backspace/forward-delete during a visible ghost must be
-/// treated like a **caret move** — hide the stale ghost and regenerate at the retreating caret — instead
-/// of being left to fall through to the printable-character branch (backspace's `\u{7F}` accidentally
-/// passed the `>= 0x20` filter) or to `.ignore` (forward-delete's `0xF728` is in the function-key range).
+/// The motivating fix: a backspace/forward-delete during a visible ghost must be treated like a **caret
+/// move** — hide the stale ghost and regenerate at the retreating caret — instead of being left to fall
+/// through to the printable-character branch (backspace's `\u{7F}` accidentally passed the `>= 0x20`
+/// filter) or to `.ignore` (forward-delete's `0xF728` is in the function-key range).
 @Suite struct KeyClassifierTests {
     private func classify(_ keyCode: Int, command: Bool = false, control: Bool = false,
                           shift: Bool = false, option: Bool = false,

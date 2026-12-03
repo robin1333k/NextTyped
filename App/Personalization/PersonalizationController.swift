@@ -6,16 +6,11 @@ import Foundation
 /// fail-closed. Every actual decision is pure Core (`StyleProfile`, `PersonalizationRetrieval`,
 /// `PersonalizationCadence`, `OwnInsertBuffer`); this class is timing, IO and gating.
 ///
-/// **Fail-closed capture.** Keystrokes reach the tap before anything knows what field they landed in, so
-/// the buffer accumulates optimistically and commits only against a *positive* eligibility proof:
-/// `noteEligibleSurface` is called by `ContextAssembler`, and only for a surface it accepted —
-/// which rules out a secure field and window chrome (`AXContextProvider.currentContext()` answers `nil`
-/// for both) *and* an app disabled by policy. A password field therefore never
-/// produces the proof, so its buffer is **discarded** at the next context switch rather than committed.
-/// Same shape as the fail-closed speaker separation: no positive match ⇒ store nothing.
+/// A password field therefore never produces the proof, so its buffer is **discarded** at the next
+/// context switch rather than committed.
 ///
-/// It is the App side of Core's `ContextPersonalizing` — the two calls the context assembler
-/// makes: the eligibility proof, then the frozen segment.
+/// It is the App side of Core's `ContextPersonalizing` — the two calls the context assembler makes: the
+/// eligibility proof, then the frozen segment.
 @MainActor
 final class PersonalizationController: ContextPersonalizing {
     private let store: StyleProfileStore
@@ -41,11 +36,11 @@ final class PersonalizationController: ContextPersonalizing {
     /// installed into the *next* field's front (which is frozen against a different context).
     private var burstID = 0
 
-    /// Called whenever the store's "can it save?" answer changes. The state's real
-    /// transitions happen on the store actor — it is *entered* by a failed load at preload and *left* by
-    /// the retry inside `ingest` — so it has to be **pushed**. Refreshing it only when a settings view
-    /// appears would leave the warning standing after a retry had already fixed it: the same invisibility
-    /// this ticket is about, inverted into a false alarm.
+    /// Called whenever the store's "can it save?" answer changes. The state's real transitions happen on
+    /// the store actor — it is *entered* by a failed load at preload and *left* by the retry inside
+    /// `ingest` — so it has to be **pushed**. Refreshing it only when a settings view appears would leave
+    /// the warning standing after a retry had already fixed it: the same invisibility this ticket is
+    /// about, inverted into a false alarm.
     var onProfileSaveabilityChanged: ((Bool) -> Void)?
     private var lastReportedUnreadable = false
 
@@ -80,7 +75,7 @@ final class PersonalizationController: ContextPersonalizing {
         onProfileSaveabilityChanged?(unreadable)
     }
 
-    // MARK: Capture (own-inserted text only)
+    // MARK: Capture
 
     /// A typed character seen at the event tap.
     func noteTyped(_ text: String) {
@@ -88,8 +83,7 @@ final class PersonalizationController: ContextPersonalizing {
         buffer.insert(text)
     }
 
-    /// Text WE inserted: an accepted ghost or an applied correction, via the synthetic-key path
-    /// . Accepted text is own text — the style-forming source is "typed **+** accepted".
+    /// Text WE inserted: an accepted ghost or an applied correction, via the synthetic-key path.
     func noteOwnInsert(_ text: String) {
         guard isCapturing else { return }
         buffer.insert(text)
@@ -116,9 +110,9 @@ final class PersonalizationController: ContextPersonalizing {
         if let bundleID, settings().learningDisabledBundleIDs.contains(bundleID) {
             // Log on the TRANSITION, not on every predict: `learningBlocked` is reset at each
             // `contextSwitch`, so this is exactly once per surface. A gate that changes behaviour must be
-            // greppable (the `Effect.logGate` argument) — without it the denylist is
-            // invisible, because with capture never started `commit()` finds an empty buffer and skips
-            // even the `[style]: discard` line.
+            // greppable (the `Effect.logGate` argument) — without it the denylist is invisible, because
+            // with capture never started `commit()` finds an empty buffer and skips even the `[style]:
+            // discard` line.
             #if DEBUG
             if !learningBlocked { acLog("[style]: capture blocked (app denylisted) app=%@", bundleID) }
             #endif
@@ -131,8 +125,8 @@ final class PersonalizationController: ContextPersonalizing {
 
     /// A context switch (focus change): commit what the user wrote in the field we just left, then reset
     /// both the capture and the burst state. This is the ONE cadence at which the profile changes and the
-    /// injected segment is re-selected — and it is free, because a context switch already
-    /// invalidates the KV-cache.
+    /// injected segment is re-selected — and it is free, because a context switch already invalidates the
+    /// KV-cache.
     func contextSwitch() {
         commit()
         surfaceProvenEligible = false
@@ -141,6 +135,33 @@ final class PersonalizationController: ContextPersonalizing {
         selectionResolved = false
         predictsSinceSwitch = 0
         burstID &+= 1
+    }
+
+    /// A word entered the ignore list. Stored in the profile only when
+    /// `KeptWordPersistencePolicy` allows; the in-memory ignore list works either way.
+    func noteKeptAsWritten(_ word: String) {
+        switch KeptWordPersistencePolicy.decide(
+            personalizationEnabled: settings().enabled,
+            surfaceProvenEligible: surfaceProvenEligible,
+            learningBlocked: learningBlocked
+        ) {
+        case .store:
+            Task { [store] in
+                await store.keepAsWritten(word)
+                await reportSaveability()
+            }
+        case .skip(let reason):
+            #if DEBUG
+            acLog("[style]: kept-word skipped reason=%@", reason)
+            #endif
+        }
+    }
+
+    /// The stored kept words, for seeding the ignore list. Empty while personalization is off, so the
+    /// store is not opened (and no Keychain item is read) for a feature that is off.
+    func keptAsWritten() async -> Set<String> {
+        guard settings().enabled else { return [] }
+        return await store.keptAsWritten()
     }
 
     private func commit() {
@@ -169,7 +190,7 @@ final class PersonalizationController: ContextPersonalizing {
     /// hold the text in memory.
     private var isCapturing: Bool { settings().enabled && !learningBlocked }
 
-    // MARK: Injection (§11)
+    // MARK: Injection
 
     /// The segment for this predict. Byte-stable across the burst once decided; `nil` while waiting for the
     /// ambient harvest, and `nil` for good if the profile is too small to prime with — in which case the
@@ -178,9 +199,7 @@ final class PersonalizationController: ContextPersonalizing {
     /// The selection is **awaited inline** rather than kicked off as a background Task. It costs a few
     /// milliseconds on the store's executor, once per field, against a ~300 ms prefill — and awaiting buys
     /// the property that matters: the segment is present on the *same* predict that first carried the
-    /// ambient context, so the prompt front changes **once** per context switch instead of twice. A
-    /// fire-and-forget selection would land one predict later and force a second full re-prefill, which is
-    /// precisely the per-keystroke front churn this design exists to avoid.
+    /// ambient context, so the prompt front changes **once** per context switch instead of twice.
     func segment(for context: TypingContext) async -> String? {
         guard settings().enabled else { return nil }
         predictsSinceSwitch += 1
@@ -202,9 +221,9 @@ final class PersonalizationController: ContextPersonalizing {
         }
     }
 
-    /// The retrieval query: the ambient signals harvested at the switch. At a context
-    /// switch the field is often empty, so these — not the prefix — are what answer "what is this about?"
-    /// before the first keystroke.
+    /// The retrieval query: the ambient signals harvested at the switch. At a context switch the field is
+    /// often empty, so these — not the prefix — are what answer "what is this about?" before the first
+    /// keystroke.
     private func ambientQuery(_ context: TypingContext) -> String {
         [context.windowContext, context.replyContext, context.ocrContext?.ambient]
             .compactMap { $0 }
@@ -234,9 +253,9 @@ final class PersonalizationController: ContextPersonalizing {
         return selection?.text
     }
 
-    /// The literal term-line arm stays **off** until the offline probe picks a format
-    /// : on a base + raw-prefix model a word list is an unproven pseudo-instruction, and the
-    /// vocabulary signal already reaches the model as prose through the selection bias.
+    /// The literal term-line arm stays **off** until `eval/probe_personalization.py` picks a format: on a
+    /// base + raw-prefix model a word list is an unproven pseudo-instruction, and the vocabulary signal
+    /// already reaches the model as prose through the selection bias.
     private static let termLineFormat = PersonalizationRetrieval.TermLineFormat.none
 
     // MARK: Transparency + reset (the Privacy pane)
@@ -247,6 +266,28 @@ final class PersonalizationController: ContextPersonalizing {
     func learnedProfile() async -> StyleProfile {
         await store.snapshot()
     }
+
+    /// Remove one learned item. A selection made before the removal must not be installed afterwards, for
+    /// the same reason as in `reset()`.
+    func remove(_ item: LearnedItem) async -> Bool {
+        guard await store.remove(item) else { return false }
+        frozen = nil
+        selectionResolved = false
+        burstID &+= 1
+        await reportSaveability()
+        return true
+    }
+
+    // MARK: My details (typed in by the user, never learned)
+
+    func myDetails() async -> (details: MyDetails, unreadable: Bool) { await store.myDetails() }
+
+    func saveMyDetails(_ details: MyDetails) async -> MyDetailsSaveResult {
+        await store.saveMyDetails(details)
+    }
+
+    /// Key-free: does a details file exist on disk?
+    func myDetailsFileExists() -> Bool { store.myDetailsFileExists() }
 
     /// Forget everything: in-memory buffer, resident profile, the encrypted file and the Keychain key.
     ///

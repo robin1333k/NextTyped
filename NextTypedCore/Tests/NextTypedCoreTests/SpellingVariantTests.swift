@@ -26,8 +26,34 @@ struct SpellingVariantTests {
 
     @Test("the source word's case pattern is kept")
     func caseIsKept() {
-        #expect(SpellingVariant.british.apply(to: "Color and COLOR and color", textBeforeCaret: prefix)
+        #expect(SpellingVariant.british.apply(to: "Color and COLOR and color", textBeforeCaret: "I like. ")
                 == "Colour and COLOUR and colour")
+        #expect(SpellingVariant.british.apply(to: "and COLOR and color", textBeforeCaret: prefix)
+                == "and COLOUR and colour")
+    }
+
+    @Test("a Title-case word mid-sentence is a proper noun and stays")
+    func properNounsStay() {
+        let b = SpellingVariant.british
+        #expect(b.apply(to: "at Pearl Harbor and the World Trade Center", textBeforeCaret: prefix)
+                == "at Pearl Harbor and the World Trade Center")
+        #expect(b.apply(to: "the Department of Defense on Labor Day", textBeforeCaret: prefix)
+                == "the Department of Defense on Labor Day")
+        #expect(b.apply(to: "said Mr. Gray, and Dr. Color", textBeforeCaret: prefix)
+                == "said Mr. Gray, and Dr. Color")
+        #expect(b.apply(to: "Mr. Gray came, the color changed", textBeforeCaret: "I met him. ")
+                == "Mr. Gray came, the colour changed")
+        #expect(SpellingVariant.canadian.apply(to: "on Labor Day", textBeforeCaret: prefix) == "on Labor Day")
+    }
+
+    @Test("a capitalised word at a provable sentence start is still mapped")
+    func sentenceStartMaps() {
+        let b = SpellingVariant.british
+        #expect(b.apply(to: "Color is nice.", textBeforeCaret: "It was done. ") == "Colour is nice.")
+        #expect(b.apply(to: "it works. Color is nice. Labor Day", textBeforeCaret: prefix)
+                == "it works. Colour is nice. Labour Day")
+        #expect(b.apply(to: "really! \"Color\" matters? Favorite", textBeforeCaret: prefix)
+                == "really! \"Colour\" matters? Favourite")
     }
 
     @Test("inflected forms map")
@@ -133,7 +159,7 @@ struct SpellingVariantTests {
     func tabInsertsVariant() {
         var s = session(.british)
         _ = present("color of the organization", in: &s)
-        let (_, effects) = s.interceptKey(.tab)
+        let (_, effects) = s.interceptKeyIgnoringLanding(.tab)
         #expect(effects == [.insert("colour")])
     }
 

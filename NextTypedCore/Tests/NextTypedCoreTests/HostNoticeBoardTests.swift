@@ -11,8 +11,8 @@ struct HostNoticeBoardTests {
     @Test("Secure Input beats a tap leak, which beats a setup hint")
     func priority() {
         var board = HostNoticeBoard()
-        board.raise(.setupHint)
-        #expect(board.current == .setupHint)
+        board.raise(.setupHint(.googleDocsInSafari))
+        #expect(board.current == .setupHint(.googleDocsInSafari))
         board.raise(.eventTapLeak(ownerName: "Karabiner"))
         #expect(board.current == .eventTapLeak(ownerName: "Karabiner"))
         board.raise(.secureInputBlocked(holderName: "Terminal"))
@@ -36,6 +36,6 @@ struct HostNoticeBoardTests {
     func blocking() {
         #expect(HostNotice.secureInputBlocked(holderName: nil).isBlocking)
         #expect(HostNotice.eventTapLeak(ownerName: nil).isBlocking)
-        #expect(!HostNotice.setupHint.isBlocking)
+        #expect(!HostNotice.setupHint(.googleDocsInSafari).isBlocking)
     }
 }

@@ -9,7 +9,7 @@ public struct PersonalizationSelection: Equatable, Sendable {
     /// The literal characteristic-term line, when the eval-gated arm is enabled (`nil` otherwise).
     public var termLine: String?
     /// True when nothing in the query matched, so the selection is "current voice" rather than
-    /// "voice about this topic" (the recency-top fallback).
+    /// "voice about this topic".
     public var usedRecencyOnly: Bool
 
     public init(text: String, exemplarCount: Int, termLine: String? = nil, usedRecencyOnly: Bool) {
@@ -20,17 +20,14 @@ public struct PersonalizationSelection: Equatable, Sendable {
     }
 }
 
-/// **Context-cadenced lexical retrieval**: pick the exemplars that fit the current ambient
-/// context, pack them into a small char budget, and hand back a segment that stays byte-stable for the
-/// whole typing burst.
+/// **Context-cadenced lexical retrieval**: pick the exemplars that fit the current ambient context, pack
+/// them into a small char budget, and hand back a segment that stays byte-stable for the whole typing
+/// burst.
 ///
-/// Lexical term-overlap + recency, **no embedding model**. Two reasons make that the right call rather
-/// than a compromise: the cadence (this runs ~once per field, off-path, so vector speed is moot) and the
-/// statistic — the characteristic-term table *already is* the scoring signal, TF-IDF-flavored, and any
-/// additional resident model is standing RAM the model-residency ladder would have to manage.
+/// Lexical term-overlap + recency, **no embedding model**.
 public enum PersonalizationRetrieval {
-    /// ~⅓ of `windowContext`'s 1500-char budget: ~120–150 tokens ≈ 3–5 short sentences,
-    /// deliberately the *smallest* front segment, because voice-priming saturates early.
+    /// ~⅓ of `windowContext`'s 1500-char budget: ~120–150 tokens ≈ 3–5 short sentences, deliberately the
+    /// *smallest* front segment, because voice-priming saturates early.
     ///
     /// A char cap is a **packing** limit, not a presence guarantee: whether the segment reaches the model
     /// is decided post-encode by `PrefixReuse.window`, which evicts the front first — and personalization
@@ -52,10 +49,10 @@ public enum PersonalizationRetrieval {
     /// How many top terms count as "characteristic" for the boost above.
     static let boostedTermCount = 50
 
-    /// Format candidates for the literal term line. The label form ("Wörter die ich
-    /// nutze:") is rejected up front — the shipping model is a *base* model and would echo the label into
-    /// ghosts. Which of the remaining candidates ships (if any) is decided by
-    /// the offline probe's sub-arm; **`.none` is the default until that GO**.
+    /// Format candidates for the literal term line. The label form ("Wörter die ich nutze:") is rejected
+    /// up front — the shipping model is a *base* model and would echo the label into ghosts. Which of the
+    /// remaining candidates ships (if any) is decided by `eval/probe_personalization.py`'s sub-arm;
+    /// **`.none` is the default until that GO**.
     public enum TermLineFormat: Equatable, Sendable {
         case none
         /// Candidate (a), the first-build default *when enabled*: bare space-joined terms, no label.
@@ -153,9 +150,7 @@ public enum PersonalizationRetrieval {
     }
 }
 
-/// **When** retrieval runs. Split out as a pure decision because getting it wrong is
-/// what would forfeit prefix-KV-reuse: a front segment that changes per keystroke invalidates the cache
-/// from the change point onward — the ~356 ms re-prefill death-spiral that commit-after-prefill avoids.
+/// **When** retrieval runs.
 ///
 /// So: at most **one** selection per context switch, fired when the ambient harvest lands (not on the
 /// bare switch instant, where the async harvest hasn't produced anything yet), then frozen.

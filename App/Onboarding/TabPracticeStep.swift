@@ -113,7 +113,7 @@ struct TabPracticeStepView: View {
     /// The user's accept keys, so a rebound key is the one the step asks for.
     private var keys: (word: String, all: String) {
         let bindings = AppSettingsStore().interceptBindings
-        return (bindings[.acceptWord].label, bindings[.acceptAll].label)
+        return (bindings[.acceptWord]?.label ?? "", bindings[.acceptAll]?.label ?? "")
     }
 
     private var instructions: some View {

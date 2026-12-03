@@ -41,15 +41,14 @@ import Foundation
 ///
 /// ## Priority is a value order, not the positional order
 ///
-/// Allocation runs highest-value-first: `focusedDoc` → `reply` → `clipboard` → `personalization` → `ocrAmbient`.
-/// Only `focusedDoc` is measured. The `clipboard` rank is **unmeasured and provisional**: it sits above `personalization` and `ocrAmbient` on the argument that a fresh copy is
-/// more specific to the moment, not on a number.
-/// This **deliberately does not follow the positional order** of ``PromptFront``, where
-/// personalization sits front-*most*. Position is a claim about *pull* (what a base model attends to
-/// most sits nearest the continuation point); priority is a claim about *value under scarcity*, and the
-/// only segment measured to move German quality is the focused document's head. The two orders answer
-/// different questions and are allowed to disagree; a segment's rank here says nothing about where it
-/// is placed in the prompt.
+/// Allocation runs highest-value-first: `focusedDoc` → `reply` → `clipboard` → `personalization` →
+/// `ocrAmbient`. Only `focusedDoc` is measured. The `clipboard` rank is **unmeasured and provisional**
+/// (decision 9): it sits above `personalization` and `ocrAmbient` on the argument that a fresh copy is more
+/// specific to the moment, not on a number. Position is a claim about *pull* (what a base model attends to
+/// most sits nearest the continuation point); priority is a claim about *value under scarcity*, and the only
+/// segment measured to move German quality is the focused document's head. The two orders answer different
+/// questions and are allowed to disagree; a segment's rank here says nothing about where it is placed in the
+/// prompt.
 ///
 /// ## Drop whole, keep heads
 ///
@@ -72,8 +71,9 @@ public enum PromptFrontBudget {
         case ocrAmbient = "ocr"
     }
 
-    /// Allocation order, highest value first. See the type doc — this is the value order (only `focusedDoc` measured; `clipboard` provisional) and is
-    /// intentionally different from the *positional* order the segments are emitted in.
+    /// Allocation order, highest value first. See the type doc — this is the value order (only `focusedDoc`
+    /// measured, `clipboard` provisional) and is intentionally different from the *positional* order the
+    /// segments are emitted in.
     public static let priority: [Segment] = [.focusedDoc, .reply, .clipboard, .personalization, .ocrAmbient]
 
     /// Share of `windowMax` reserved for the whole front. 30 % ≈ 153 tokens at the shipping 512 — enough
@@ -89,8 +89,7 @@ public enum PromptFrontBudget {
 
     /// Below this a segment is dropped whole instead of truncated. ~32 tokens is roughly one German
     /// sentence; less than that is a fragment, and a fragment in front of a base model is a prompt to
-    /// finish someone else's half-sentence (that is the failure mode with a whole
-    /// exemplar — a fragment is strictly worse).
+    /// finish someone else's half-sentence.
     public static let minimumSegmentTokens = 32
 
     /// Clamp a raw (e.g. `UserDefaults`-supplied) reserve fraction into ``reserveFractionRange``;
@@ -169,11 +168,9 @@ public enum PromptFrontBudget {
     /// Capping the prefix at a fixed token count while keeping its tail would slide the prefix's start by
     /// one token per keystroke, so the tokens immediately after the (stable) front would change every
     /// time and prefix-KV-reuse would diverge on **every** keystroke. That is the exact problem
-    /// ``PrefixReuse/window(_:max:reanchorStep:)`` already solves with its anchored front, so
-    /// the allowance is handed to that function as its `max` — the prefix start then stays put and
-    /// re-anchors only in `reanchorStep` jumps, as it does today. It is free under the shipping
-    /// `rebuild(non-trimmable)` default (nothing is reused), but not once snapshot reuse is
-    /// promoted, which is why it is built this way now rather than later.
+    /// ``PrefixReuse/window(_:max:reanchorStep:)`` already solves with its anchored front, so the
+    /// allowance is handed to that function as its `max` — the prefix start then stays put and re-anchors
+    /// only in `reanchorStep` jumps, as it does today.
     public static func allocate(
         windowMax: Int,
         reserveFraction: Double = defaultReserveFraction,

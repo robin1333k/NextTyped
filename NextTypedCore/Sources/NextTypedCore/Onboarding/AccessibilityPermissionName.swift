@@ -1,6 +1,6 @@
-/// The name System Settings gives the list where NextTyped's Accessibility permission lives.
-/// macOS 27 renamed the list to "Device Control and Data Access", so a user who looks for
-/// "Accessibility" would not find it. Pure, so the OS-version rule is tested without a Mac of each version.
+/// The name System Settings gives the list where NextTyped's Accessibility permission lives. macOS 27
+/// renamed the list to "Device Control and Data Access", so a user who looks for "Accessibility" would not
+/// find it. Pure, so the OS-version rule is tested without a Mac of each version.
 public enum AccessibilityPermissionName {
     /// First macOS major version that uses the new list title.
     public static let renamedInMajorVersion = 27

@@ -1,12 +1,9 @@
 import Foundation
 
-/// The **perceptual-hash pre-diff** ("built in v1"): skip the expensive
-/// `.accurate` Vision pass when the screen looks the same as it did last time.
+/// The **perceptual-hash pre-diff** ("built in v1"): skip the expensive `.accurate` Vision pass when
+/// the screen looks the same as it did last time.
 ///
 /// The cadence rules bound *how often* OCR may run; this bounds *whether it is worth running at all*.
-/// A user re-reading the same reference window can sit through many eligible windows without a single
-/// pixel changing — and a full-screen recognition pass to re-derive identical text is the exact cost
-/// the design sets out to avoid.
 ///
 /// Classic **dHash**: the App downsamples one capture to a `(width+1) × height` grayscale grid (cheap —
 /// no recognition involved), and this compares each pixel with its right-hand neighbour into a bit

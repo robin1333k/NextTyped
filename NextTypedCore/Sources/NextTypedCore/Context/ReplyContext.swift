@@ -1,17 +1,17 @@
 import Foundation
 
-/// **Reply-context**: the interlocutor's most-recent turn in a reply surface — Claude's last
-/// message, the email being answered, the chat turn above — none of which is in the focused compose field.
-/// It is a *context-input* source: always-on + disclosure, activity-scoped ephemeral, never
-/// learned. The App's AX layer performs the targeted descent and hands the harvested turns here; the
-/// **recognition** and **speaker separation** — the parts worth unit-testing — are pure and live in this file.
+/// **Reply-context**: the interlocutor's most-recent turn in a reply surface — Claude's last message, the
+/// email being answered, the chat turn above — none of which is in the focused compose field. It is a
+/// *context-input* source: always-on + disclosure, activity-scoped ephemeral, never learned. The App's AX
+/// layer performs the targeted descent and hands the harvested turns here; the **recognition** and **speaker
+/// separation** — the parts worth unit-testing — are pure and live in this file.
 ///
-/// The load-bearing invariant is **fail-closed speaker separation**: a turn is emitted ONLY
-/// when its speaker label positively matches an interlocutor pattern and does NOT match a user pattern, so
-/// the user's own turn is *structurally* never fed back into the prompt. Re-feeding the user's own text
-/// craters simulated acceptance below baseline (offline measurements), so the costs are asymmetric: feeding
-/// the interlocutor when unsure is mild, feeding the user's own text is the documented crater — hence
-/// "no match ⇒ emit nothing" (graceful = today's no-reply-context behaviour).
+/// The load-bearing invariant is **fail-closed speaker separation**: a turn is emitted ONLY when its speaker
+/// label positively matches an interlocutor pattern and does NOT match a user pattern, so the user's own turn
+/// is *structurally* never fed back into the prompt. Re-feeding the user's own text craters simulated
+/// acceptance below baseline (`eval/FINDINGS.md` B), so the costs are asymmetric: feeding the interlocutor
+/// when unsure is mild, feeding the user's own text is the documented crater — hence "no match ⇒ emit
+/// nothing" (graceful = today's no-reply-context behaviour).
 
 /// Who a transcript turn belongs to, as classified from its speaker-label heading.
 public enum ReplySpeaker: Equatable, Sendable {
@@ -32,22 +32,24 @@ public struct ReplyTurn: Equatable, Sendable {
     }
 }
 
-/// A per-surface recipe: the *code* that walks and segments the tree is generic; this *data*
-/// is the surface-specific recognition. v1 ships exactly one recipe — the Anthropic-chat structure shared
-/// by claude.ai and Claude Desktop. New surfaces (Slack, Discord, Mail) graduate as new descriptors, not a
+/// A per-surface recipe: the *code* that walks and segments the tree is generic; this *data* is the
+/// surface-specific recognition. v1 ships exactly one recipe — the Anthropic-chat structure shared by
+/// claude.ai and Claude Desktop. New surfaces (Slack, Discord, Mail) graduate as new descriptors, not a
 /// rewrite. The brittle, product-controlled English speaker strings are isolated in this one editable table.
 public struct ReplySurfaceDescriptor: Sendable {
     public let id: String
 
-    /// Bundle IDs this recipe applies to — the applicability gate. Non-chat apps never pay
-    /// the descent. Safari is generic (any page), but the targeted descent fails fast off-path on a
-    /// non-transcript tree, so the only cost there is one cached miss per window.
+    /// Bundle IDs this recipe applies to — the applicability gate. Non-chat apps never pay the descent.
+    /// Safari is generic (any page), but the targeted descent fails fast off-path on a non-transcript
+    /// tree, so the only cost there is one cached miss per window. These apps are chat surfaces on
+    /// every page they show (Claude Desktop).
     public let bundleIDs: Set<String>
 
+    /// Browser bundle IDs mapped to the exact site hosts the recipe applies to. A browser shows any
+    /// page, so the bundle alone does not identify a chat surface; the host must match too.
+    public let browserSites: [String: Set<String>]
+
     /// Speaker-label substrings (matched case-insensitively) that mark a turn as the **interlocutor**.
-    /// Carries locale variants: EN is spike-confirmed (product-controlled, in-string); DE is defensive —
-    /// a wrong DE guess is fail-closed (no match ⇒ no reply-context), never a wrong attribution
-    /// (open item: whether claude.ai localises these labels is a runtime-verify item).
     public let interlocutorPatterns: [String]
 
     /// Speaker-label substrings that mark a turn as the **user**. Checked FIRST so anything that looks
@@ -61,15 +63,25 @@ public struct ReplySurfaceDescriptor: Sendable {
     public init(
         id: String,
         bundleIDs: Set<String>,
+        browserSites: [String: Set<String>] = [:],
         interlocutorPatterns: [String],
         userPatterns: [String],
         headCapChars: Int
     ) {
         self.id = id
         self.bundleIDs = bundleIDs
+        self.browserSites = browserSites
         self.interlocutorPatterns = interlocutorPatterns
         self.userPatterns = userPatterns
         self.headCapChars = headCapChars
+    }
+
+    /// Whether the recipe applies to the focused surface: an app in `bundleIDs` always, a browser only
+    /// when the page host (already normalised by `SiteHost`) is one of its listed sites.
+    public func applies(bundleID: String, siteHost: String?) -> Bool {
+        if bundleIDs.contains(bundleID) { return true }
+        guard let hosts = browserSites[bundleID], let siteHost else { return false }
+        return hosts.contains(siteHost)
     }
 
     /// Classify a turn's speaker-label heading. **User patterns win** (fail-closed): if the label matches
@@ -102,7 +114,9 @@ public struct ReplySurfaceDescriptor: Sendable {
         id: "anthropic-chat",
         bundleIDs: [
             "com.anthropic.claudefordesktop",   // Claude Desktop (Electron)
-            "com.apple.Safari",                 // claude.ai in Safari
+        ],
+        browserSites: [
+            "com.apple.Safari": ["claude.ai"],  // claude.ai in Safari, no other page
         ],
         interlocutorPatterns: [
             "Claude responded",                 // EN — spike-confirmed
@@ -118,4 +132,49 @@ public struct ReplySurfaceDescriptor: Sendable {
         ],
         headCapChars: 1200
     )
+}
+
+/// Back-off for the reply harvest. A harvest that finds no transcript would otherwise start again on
+/// every keystroke (a full descent each time); after a failure the next one waits `window` seconds.
+/// Pure state, the caller passes the clock.
+public struct ReplyHarvestBackoff: Sendable, Equatable {
+    public let window: Double
+    private var failedAt: Double?
+
+    public init(window: Double = 30) {
+        self.window = window
+    }
+
+    public func allowsHarvest(now: Double) -> Bool {
+        guard let failedAt else { return true }
+        return now - failedAt >= window
+    }
+
+    public mutating func recordFailure(now: Double) { failedAt = now }
+    public mutating func recordSuccess() { failedAt = nil }
+}
+
+/// Decides when `[gate]: reply-off reason=page` is logged: once per page, where a page is the pair of
+/// site host and focused-element identity. A new fixture page on the same host (localhost) has a new
+/// focused element, so it logs again. Also logs again after a reply page applied in between or when a
+/// cached turn was dropped. Pure state.
+public struct ReplyOffPageLog: Sendable, Equatable {
+    private struct Page: Sendable, Equatable {
+        var host: String?
+        var focusedHash: Int
+    }
+
+    /// `nil` before the first off-page verdict or after a reply page applied.
+    private var last: Page?
+
+    public init() {}
+
+    public mutating func shouldLog(host: String?, focusedHash: Int, droppedCache: Bool) -> Bool {
+        let page = Page(host: host, focusedHash: focusedHash)
+        let changed = last != page
+        last = page
+        return changed || droppedCache
+    }
+
+    public mutating func replyPageApplied() { last = nil }
 }

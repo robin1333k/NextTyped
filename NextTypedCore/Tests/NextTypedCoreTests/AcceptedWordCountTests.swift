@@ -15,7 +15,7 @@ import Testing
     }
 
     /// A continuation opening with attaching punctuation rewrites the preceding space
-    ///  — still an accept, and still one word.
+    /// — still an accept, and still one word.
     @Test func aSpaceConsumingAcceptCountsItsWordsToo() {
         #expect(AcceptedWordCount.inEffects([.replace(charactersBack: 1, with: ". Es")],
                                             showing: .continuation(". Es")) == 1)

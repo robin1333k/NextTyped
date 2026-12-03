@@ -1,7 +1,7 @@
 import Foundation
 
-/// What the App's pasteboard adapter observed, as plain values. No clock and no AppKit enter Core
-/// : the adapter measures the **first-seen age** (how long ago it first noticed this
+/// What the App's pasteboard adapter observed, as plain values. No clock and no AppKit enter
+/// Core: the adapter measures the **first-seen age** (how long ago it first noticed this
 /// `changeCount`) and passes it in as a number.
 public struct ClipboardSnapshot: Equatable, Sendable {
     /// The `clipboardContextEnabled` opt-in. Absent key means `false`.
@@ -52,11 +52,10 @@ public enum ClipboardVerdict: Equatable, Sendable {
 }
 
 /// Whether clipboard text may enter the prompt (clipboard context, opt-in, activity-scoped by the
-/// first-seen age). Pure: the App reads the pasteboard on the predict
-/// path only and hands the result here.
+/// first-seen age). Pure: the App reads the pasteboard on the predict path only and hands the
+/// result here.
 public enum ClipboardContextPolicy {
     /// Clipboard text enters the prompt only while its first-seen age is under this many milliseconds.
-    /// A measured-later placeholder, like the screen-context cadence constants.
     public static let maxAgeMs = 120_000
 
     /// Head-cap of the injected text, in characters. A measured-later placeholder.

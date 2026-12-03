@@ -13,13 +13,13 @@ public enum SuggestionTrigger: Equatable, Sendable {
     /// like the old path it bypasses the Esc mute by never being routed through ``SuggestionLifecycle``
     /// at all. It is a case of its own only because it is the one caret move the user did not make:
     /// ``WordCompletionGate`` refuses a glued continuation at a *navigated* word end, and collapsing
-    /// the two back together would break the `Tab` accept chain at every buffer exhaustion
-    /// .
+    /// the two back together would break the `Tab` accept chain at every buffer exhaustion.
     case acceptRefill
-    /// The user pressed the **force-activate** shortcut: ask for a suggestion here even though our own cold-start gates declined to offer
-    /// one. It is neither typing nor a caret move — nothing changed in the document — which is exactly
-    /// why it is its own case: `isCaretMove` must stay false so the redundancy replay cannot answer an
-    /// explicit press with the cached suggestion it is being pressed to get past.
+    /// The user pressed the **force-activate** shortcut: ask for a suggestion here even though our own
+    /// cold-start gates declined to offer one. It is neither typing nor a caret move — nothing changed
+    /// in the document — which is exactly why it is its own case: `isCaretMove` must stay false so the
+    /// redundancy replay cannot answer an explicit press with the cached suggestion it is being
+    /// pressed to get past.
     case forceActivate
     /// The user explicitly dismissed (Esc).
     case dismissed

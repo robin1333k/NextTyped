@@ -43,8 +43,8 @@ import Testing
     }
 }
 
-/// Which local directory the forward model loads from: the 4B is the default, the 2B is the
-/// fallback on a machine that has only the 2B, and a machine with neither downloads the 4B from the Hub.
+/// Which local directory the forward model loads from: the 4B is the default, the 2B is the fallback on
+/// a machine that has only the 2B, and a machine with neither downloads the 4B from the Hub.
 @Suite struct ShippingModelTests {
     @Test func defaultCandidatesTryThe4BBeforeThe2B() {
         #expect(
@@ -83,7 +83,6 @@ import Testing
     }
 
     @Test func aLocal2BFolderStillWinsOverDownloadingThe4B() {
-        // a deliberate local copy is never replaced by a 3.2 GB download.
         let present: Set = ["Models/Qwen3.5-2B-Base-MLX-6bit"]
         let local = ModelSourceResolver.firstExistingDirectory(
             ShippingModel.localDirectoryCandidates(override: nil), exists: present.contains)
@@ -185,8 +184,8 @@ import Testing
         #expect(ShippingModel.hubDownloadLabel(repoId: "a/b", revision: "main") == "a/b@main")
     }
 
-    /// The FIM repo is not hosted, so the Hub has no commit to pin. Whoever uploads
-    /// the weights replaces this literal with the SHA and updates this test in the same PR.
+    /// The FIM repo is not hosted, so the Hub has no commit to pin. Whoever uploads the weights
+    /// replaces this literal with the SHA and updates this test in the same PR.
     @Test func fimRevisionStaysMainUntilTheRepoIsHosted() {
         #expect(ShippingModel.fimHubRevision == "main")
     }

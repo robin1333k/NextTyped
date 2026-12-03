@@ -9,15 +9,17 @@ import NaturalLanguage
 /// A base model cannot be steered to a locale by prompt (that was the conflict in the catalog).
 /// But no steering is needed: the decode is American-leaning English, and a whole-word map from
 /// the American form to the target form turns it into the requested variant. It runs on the
-/// finished continuation, after the rest of the output shaping, so it never
-/// influences the decode, the gates or the copy guard.
+/// finished continuation, after the rest of the output shaping, so it never influences the
+/// decode, the gates or the copy guard.
 ///
 /// ## What it touches
 ///
 /// - Whole words only. A run of letters is looked up in a table, so `prize` and `size` are safe
 ///   next to `organize`.
-/// - The case pattern of the source word is kept (`Color` becomes `Colour`, `COLOR` becomes
-///   `COLOUR`). A mixed-case word such as `iPhone` is left alone.
+/// - The case pattern of the source word is kept (`COLOR` becomes `COLOUR`). A mixed-case word
+///   such as `iPhone` is left alone.
+/// - A Title-case word is mapped only at a provable sentence start. Anywhere else it may be a
+///   proper noun that keeps its American spelling (`Pearl Harbor`, `Labor Day`, `Mr. Gray`).
 /// - Never the prefix. The first letter run of the continuation is skipped when it is glued onto
 ///   a word the user is still typing (`col` + `or`), because that run is a fragment, not a word.
 /// - English only. `NLLanguageRecognizer` runs on the last 200 characters of the prefix plus the
@@ -41,6 +43,8 @@ public enum SpellingVariant: String, CaseIterable, Sendable {
     case off
     case british
     case canadian
+    /// German as written in Switzerland: every `ß` becomes `ss`, no word table needed.
+    case swissGerman
 
     public static let `default` = SpellingVariant.off
 
@@ -54,6 +58,7 @@ public enum SpellingVariant: String, CaseIterable, Sendable {
     /// `.off`, for any language other than English, and when no word is in the table.
     public func apply(to text: String, textBeforeCaret: String) -> String {
         guard self != .off, !text.isEmpty else { return text }
+        if self == .swissGerman { return Self.swissRewrite(text, textBeforeCaret: textBeforeCaret) }
         let table = SpellingVariantTable.table(for: self)
         // Cheap pre-check before the language recognizer: most continuations hold no listed word.
         guard Self.containsListedWord(text, table: table, textBeforeCaret: textBeforeCaret) else { return text }
@@ -62,6 +67,18 @@ public enum SpellingVariant: String, CaseIterable, Sendable {
     }
 
     // MARK: Internals
+
+    /// `ß` becomes `ss` and `ẞ` becomes `SS`, when the text reads as German (or the recognizer is
+    /// unsure on a very short text). A fragment glued to the word being typed is rewritten too,
+    /// because `Stra` + `ße` is the word `Straße`.
+    private static func swissRewrite(_ text: String, textBeforeCaret: String) -> String {
+        guard text.contains("ß") || text.contains("ẞ") else { return text }
+        let recognizer = NLLanguageRecognizer()
+        recognizer.processString(String(textBeforeCaret.suffix(200)) + text)
+        let language = recognizer.dominantLanguage
+        guard language == nil || language == .german else { return text }
+        return text.replacingOccurrences(of: "ß", with: "ss").replacingOccurrences(of: "ẞ", with: "SS")
+    }
 
     private static func looksEnglish(text: String, textBeforeCaret: String) -> Bool {
         let recognizer = NLLanguageRecognizer()
@@ -105,19 +122,50 @@ public enum SpellingVariant: String, CaseIterable, Sendable {
         for run in letterRuns(text, textBeforeCaret: textBeforeCaret).reversed() {
             let word = String(text[run])
             guard let target = table[word.lowercased()],
-                  let cased = matchCase(of: word, applyTo: target) else { continue }
+                  let cased = matchCase(of: word, applyTo: target,
+                                        atSentenceStart: { opensSentence(text, at: run.lowerBound, textBeforeCaret: textBeforeCaret) })
+            else { continue }
             out.replaceSubrange(run, with: cased)
         }
         return out
     }
 
-    /// nil for a mixed-case word, which the map leaves alone.
-    private static func matchCase(of source: String, applyTo target: String) -> String? {
+    /// nil for a mixed-case word, and for a Title-case word that is not at a sentence start.
+    private static func matchCase(of source: String, applyTo target: String,
+                                  atSentenceStart: () -> Bool) -> String? {
         if source == source.lowercased() { return target }
         if source.count > 1, source == source.uppercased() { return target.uppercased() }
         if let first = source.first, first.isUppercase, source.dropFirst() == source.dropFirst().lowercased() {
+            guard atSentenceStart() else { return nil }
             return target.prefix(1).uppercased() + target.dropFirst()
         }
         return nil
+    }
+
+    /// Words whose trailing period does not end a sentence.
+    private static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "gen", "sen", "rep", "gov", "capt",
+        "col", "lt", "sgt", "rev", "hon", "no", "inc", "co", "corp", "ltd", "mt", "ft",
+    ]
+
+    /// True when the word at `index` provably starts a sentence: after `.`, `!` or `?` plus
+    /// whitespace (not after an abbreviation or a single letter), or as the first word of the
+    /// continuation when the text before the caret ends a sentence.
+    private static func opensSentence(_ text: String, at index: String.Index,
+                                      textBeforeCaret: String) -> Bool {
+        let lead = text[..<index]
+        let quotes: Set<Character> = ["\"", "'", "(", "[", "\u{201C}", "\u{2018}"]
+        var chars = Array(lead)
+        while let l = chars.last, quotes.contains(l) { chars.removeLast() }
+        guard let last = chars.last, last.isWhitespace else {
+            // Glued to the prefix (never a letter run here) or at the start of the continuation.
+            return chars.isEmpty && SentenceStartCase.caretOpensSentence(textBeforeCaret)
+        }
+        while let l = chars.last, l.isWhitespace { chars.removeLast() }
+        if chars.isEmpty { return SentenceStartCase.caretOpensSentence(textBeforeCaret) }
+        guard let mark = chars.last, mark == "." || mark == "!" || mark == "?" else { return false }
+        guard mark == "." else { return true }
+        let word = String(chars.dropLast().reversed().prefix { $0.isLetter }.reversed())
+        return word.count > 1 && !abbreviations.contains(word.lowercased())
     }
 }

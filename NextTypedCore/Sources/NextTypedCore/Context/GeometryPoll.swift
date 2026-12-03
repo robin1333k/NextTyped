@@ -1,5 +1,5 @@
-/// The **idle geometry-poll decision** for the overlay, lifted out of the AX/App
-/// layer so the surface-independent churn logic is unit-testable — mirroring `CaretOverlap`.
+/// The **idle geometry-poll decision** for the overlay, lifted out of the AX/App layer so the
+/// surface-independent churn logic is unit-testable — mirroring `CaretOverlap`.
 ///
 /// While a suggestion is visible the App (`AppCoordinator`) re-reads the caret rect every ~200 ms and
 /// re-aligns the ghost on a zoom/scroll/window-move that no gesture event reported (the reliable
@@ -36,7 +36,6 @@ public enum GeometryPoll {
     ///   - baseline: the previous tick's probe; `nil` on the first tick after a (re)start, which only
     ///     establishes the baseline (so: never fire).
     ///   - typingActive: a keystroke is actively flowing. The typing path already re-renders each
-    ///     keystroke, so the poll must stay quiet.
     /// - Returns: `true` only when idle AND the caret geometry changed vs the baseline.
     public static func shouldRerender(probe: CaretProbe, baseline: CaretProbe?,
                                       typingActive: Bool) -> Bool {

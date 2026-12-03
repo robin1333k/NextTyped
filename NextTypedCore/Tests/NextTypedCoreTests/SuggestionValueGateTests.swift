@@ -33,8 +33,8 @@ import Testing
     // MARK: Kept — carries at least one word character
 
     @Test func keepsSingleCharWordCompletion() {
-        // Completion-first renders a flush word-completion that can be a single character
-        // ("worl|" → "d"). It MUST survive the gate.
+        // Completion-first renders a flush word-completion that can be a single character ("worl|" →
+        // "d"). It MUST survive the gate.
         #expect(SuggestionValueGate.isRenderable("d") == true)
         #expect(SuggestionValueGate.isRenderable("se") == true)
     }
@@ -58,7 +58,7 @@ import Testing
     }
 
     @Test func keepsNonLatinScripts() {
-        // Language-agnostic (no hardcoded English): umlauts and other scripts count.
+        // Language-agnostic: umlauts and other scripts count.
         #expect(SuggestionValueGate.isRenderable(" Übung") == true)
         #expect(SuggestionValueGate.isRenderable(" straße") == true)
         #expect(SuggestionValueGate.isRenderable(" 日本") == true)

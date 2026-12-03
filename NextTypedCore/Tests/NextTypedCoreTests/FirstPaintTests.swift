@@ -1,8 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// First-paint streaming: which part of a running decode may be painted before the
-/// decode ends. Raw decode strings in, the early ghost text (or nothing) out.
+/// First-paint streaming: which part of a running decode may be painted before the decode ends. Raw
+/// decode strings in, the early ghost text (or nothing) out.
 @Suite struct FirstPaintTests {
 
     @Test func threeFinishedWordsAreCutOnceTheFourthWordStarts() {

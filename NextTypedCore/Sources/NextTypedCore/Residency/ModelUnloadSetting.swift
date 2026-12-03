@@ -1,8 +1,8 @@
 import Foundation
 
-/// The user's choice of when the model leaves RAM (Settings → General → Model). Stored as a string under the
-/// `modelUnloadAfterIdle` default. The raw values are part of
-/// the stored format: do not rename them.
+/// The user's choice of when the model leaves RAM (Settings → General → Model). Stored as a string
+/// under the `modelUnloadAfterIdle` default. The raw values are part of the stored format: do not
+/// rename them.
 public enum ModelUnloadSetting: String, CaseIterable, Sendable {
     /// Today's rule: unload 150 s after you leave the writing app, and on lock or sleep. The default.
     case automatic

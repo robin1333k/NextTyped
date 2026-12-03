@@ -12,10 +12,9 @@ import Foundation
 ///
 /// **Polling, not observation.** `UserDefaults.didChangeNotification` is process-local and never fires
 /// for another process's write, and no distributed notification is documented for this key. A poll
-/// degrades honestly where an undocumented notification name would not (the key is treated as
-/// soft-use only), so it polls — and the read it polls is the cache-bypassing one, or it would return the
-/// stale value for as long as we stay in the background and still test as working the moment anybody
-/// clicked into our window to look.
+/// degrades honestly where an undocumented notification name would not, so it polls — and the read it
+/// polls is the cache-bypassing one, or it would return the stale value for as long as we stay in the
+/// background and still test as working the moment anybody clicked into our window to look.
 ///
 /// **Bounded to the row's lifetime.** Started from the view's `onAppear` and stopped from its
 /// `onDisappear`, so it runs only while somebody is looking at the row — which also keeps it off the

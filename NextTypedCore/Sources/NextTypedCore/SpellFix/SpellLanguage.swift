@@ -1,7 +1,6 @@
 import Foundation
 
-/// What a language recognizer read from a stretch of text. The spell
-/// correction, the typo gate and the language off switch share it.
+/// What a language recognizer read from a stretch of text.
 public struct LanguageReading: Equatable, Sendable {
     /// Top BCP-47 tag, such as `de` or `en-GB`.
     public let tag: String
@@ -10,12 +9,28 @@ public struct LanguageReading: Equatable, Sendable {
     public let runnerUpProbability: Double
     /// Letters in the text that was read.
     public let letterCount: Int
+    /// The recognizer's best hypotheses beyond the top two, most likely first, as the recognizer
+    /// returned them. Empty when the adapter reads only two. The writing-languages list picks from it.
+    public let hypotheses: [LanguageHypothesis]
 
-    public init(tag: String, probability: Double, runnerUpProbability: Double, letterCount: Int) {
+    public init(tag: String, probability: Double, runnerUpProbability: Double, letterCount: Int,
+                hypotheses: [LanguageHypothesis] = []) {
         self.tag = tag
         self.probability = probability
         self.runnerUpProbability = runnerUpProbability
         self.letterCount = letterCount
+        self.hypotheses = hypotheses
+    }
+}
+
+/// One recognizer hypothesis: a BCP-47 tag and its probability.
+public struct LanguageHypothesis: Equatable, Sendable {
+    public let tag: String
+    public let probability: Double
+
+    public init(tag: String, probability: Double) {
+        self.tag = tag
+        self.probability = probability
     }
 }
 
@@ -25,10 +40,10 @@ public protocol LanguageIdentifying: Sendable {
     func reading(of text: String) -> LanguageReading?
 }
 
-/// What the spell correction knows about the language of the paragraph.
-/// `NSSpellChecker` given one word and no language falls back to the system language
-/// and turns German typos into English words (`Strase` into `Stars`), so the correction passes the
-/// detected language explicitly, or shows nothing.
+/// What the spell correction knows about the language of the paragraph. `NSSpellChecker` given one
+/// word and no language falls back to the system language and turns German typos into English
+/// words (`Strase` into `Stars`), so the correction passes the detected language explicitly, or
+/// shows nothing.
 public enum SpellLanguageVerdict: Equatable, Sendable {
     /// A BCP-47 base tag such as `de` or `en`.
     case language(String)

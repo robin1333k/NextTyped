@@ -12,7 +12,7 @@ private final class RecordingChecker: SpellChecker, @unchecked Sendable {
     }
 }
 
-private final class LogBox: @unchecked Sendable {
+final class LogBox: @unchecked Sendable {
     private let lock = NSLock()
     private var _lines: [String] = []
     var lines: [String] { lock.withLock { _lines } }

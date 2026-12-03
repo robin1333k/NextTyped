@@ -121,7 +121,7 @@ import Testing
         }
     }
 
-    // MARK: site rules
+    // MARK: site rules (CT-39)
 
     private func site(_ pattern: String, _ enabled: Bool) -> SiteRule {
         SiteRule(pattern: pattern, enabled: enabled)!

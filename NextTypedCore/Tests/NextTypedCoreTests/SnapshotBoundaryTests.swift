@@ -1,10 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// The hybrid snapshot sits a few tokens BEFORE the prompt
-/// end, at a boundary that survives typing, instead of at the prompt end. Typing a letter re-tokenizes
-/// the word at the caret, so a snapshot of the whole prompt never was a prefix of the next prompt
-/// (a logged case: `cached=305 new=305 firstDiff=304`).
+/// Typing a letter re-tokenizes the word at the caret, so a snapshot of the whole prompt never was a
+/// prefix of the next prompt.
 @Suite struct SnapshotBoundaryTests {
 
     // MARK: snapshotCoverage — does the held snapshot cover the head of the next prompt?
@@ -47,7 +45,6 @@ import Testing
     }
 
     @Test func theSnapshotAtThePromptEndStillMissesTheRetokenizedWord() {
-        // The old boundary (tailMargin 0) reproduces the miss: a rebuild.
         let promptA = [1, 2, 3, 4, 5, 6, 7, 8]
         let promptB = [1, 2, 3, 4, 5, 6, 7, 9, 10]
         #expect(PrefixReuse.snapshotBoundary(
@@ -86,7 +83,6 @@ import Testing
     }
 
     @Test func tailMarginZeroAndStepOneIsThePromptEndBoundary() {
-        // The old behaviour, kept reachable for the before/after bench.
         #expect(PrefixReuse.snapshotBoundary(
             promptTokens: 305, deltaStart: 0, tailMargin: 0, minAdvance: 1) == 305)
         #expect(PrefixReuse.snapshotBoundary(
@@ -94,7 +90,6 @@ import Testing
     }
 }
 
-/// Snapshot reuse is on unless the user stored `false`.
 @Suite struct SnapshotReuseDefaultTests {
     @Test func anAbsentKeyMeansSnapshotReuseIsOn() {
         #expect(PrefixReuse.snapshotReuseEnabled(stored: nil) == true)

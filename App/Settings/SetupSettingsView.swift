@@ -2,10 +2,10 @@ import NextTypedCore
 import SwiftUI
 
 /// Setup pane: the onboarding checklist, mirrored into Settings. A summary row, the requirements
-/// (Accessibility, the on-device model), an Optional section that lists the sources that ship off
-/// (screen text, writing style), the macOS inline-prediction advisory and the Support list.
-/// Everything here reads live state; the only actions are grant and retry affordances. The counting and the wording
-/// of the summary live in Core (`SetupChecklist`).
+/// (Accessibility, the on-device model), an Optional section that lists the sources that ship off (screen
+/// text, writing style), the macOS inline-prediction advisory and the Support list. Everything here reads
+/// live state; the only actions are grant and retry affordances. The counting and the wording of the summary
+/// live in Core (`SetupChecklist`).
 struct SetupSettingsView: View {
     /// Remembers that the system Accessibility prompt was shown, so the row offers "Open System Settings"
     /// afterwards: the prompt appears once per binary and a second request does nothing visible.
@@ -14,15 +14,14 @@ struct SetupSettingsView: View {
     @EnvironmentObject private var coordinator: AppCoordinator
     @StateObject private var permissions = PermissionsModel()
     @AppStorage(SetupSettingsView.promptShownKey) private var promptShown = false
-    /// Polls the OS inline-prediction key while this pane is on screen: the row
-    /// advises about a checkbox in System Settings, so it has to track it with our window in the
-    /// background.
+    /// Polls the OS inline-prediction key while this pane is on screen: the row advises about a
+    /// checkbox in System Settings, so it has to track it with our window in the background.
     @StateObject private var inlinePrediction = InlinePredictionStatusModel()
     @State private var showingScreenExplainer = false
 
     private var checklist: SetupChecklist {
         SetupChecklist(accessibilityGranted: permissions.hasAccessibility,
-                       modelReady: coordinator.modelLoadState.canPredict,
+                       modelReady: coordinator.modelLoadState.isSetUp,
                        accessibilityPromptShown: promptShown)
     }
 
@@ -51,20 +50,17 @@ struct SetupSettingsView: View {
             } header: {
                 Text("Requirements")
             } footer: {
-                // The A/B disclosure: an
-                // accepted limit that is not stated is a hidden one, and running trust-first is a
-                // deliberate differentiator. It sits here, under the model status, because that is the
-                // object it makes a claim about, and deliberately NOT in onboarding, where the user has not
-                // yet seen a single ghost and the warning would collide with the permission prompt.
+                // It sits here, under the model status, because that is the object it makes a claim about,
+                // and deliberately NOT in onboarding, where the user has not yet seen a single ghost and the
+                // warning would collide with the permission prompt.
                 //
                 // The wording is bounded by what was actually measured, and the boundary is load-bearing:
-                // only the German-specific classes may be named as German. Class A (hard DE grammar) and
-                // B (English calques/collocations) are the accepted v1 limit; the fabrication, repetition
-                // and verbatim-copying classes were measured at EN/DE **parity**
-                // , so calling them German would be false.
-                // Second half is non-negotiable per the ticket: nothing is ever inserted unasked.
-                // Model-neutral on purpose: the 4B loads where its folder exists, else the 2B;
-                // Settings → General names the one that loaded.
+                // only the German-specific classes may be named as German. Class A (hard DE grammar) and B
+                // (English calques/collocations) are the accepted v1 limit; the fabrication, repetition and
+                // verbatim-copying classes were measured at EN/DE **parity**, so calling them German would
+                // be false. Second half is non-negotiable per the ticket: nothing is ever inserted unasked.
+                // Model-neutral on purpose: the 4B loads where its folder exists, else the 2B; Settings →
+                // General names the one that loaded.
                 Text("Completions come from a model with a few billion parameters, running entirely on your Mac. "
                      + "It is small by design: private and fast, but less accurate than a cloud "
                      + "assistant. In German especially, a completion can be grammatically wrong or read "
@@ -77,8 +73,8 @@ struct SetupSettingsView: View {
             }
 
             // Optional sources are listed whether they are on or not, and they never count as missing
-            // (`SetupOptionalSource`): no attention badge for an off switch, and nothing here
-            // feeds the summary row or the sidebar badge.
+            // (`SetupOptionalSource`): no attention badge for an off switch, and nothing here feeds the
+            // summary row or the sidebar badge.
             Section {
                 screenTextRow
                 writingStyleRow
@@ -92,6 +88,24 @@ struct SetupSettingsView: View {
             // Shown for an absent key too (neutral badge): the button is the only way to clear it.
             if inlinePrediction.advisory != .hidden {
                 Section("Recommended") { inlinePredictionRow }
+            }
+
+            // The verified hosts that need a setting in the host itself (`HostHint.all`). The menu shows
+            // the same line after three attempts that found no text.
+            Section {
+                ForEach(HostHint.all, id: \.id) { hint in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(hint.title)
+                        Text(hint.setting)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            } header: {
+                Text("Apps that need a setting")
+            } footer: {
+                Text("These apps share no text until you turn the setting on in the app itself.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             SupportListSection()
@@ -202,6 +216,12 @@ struct SetupSettingsView: View {
         case .unloaded:
             badge = StatusBadge(kind: .off, label: "Unloaded")
             subtitle = "Released to save memory. It reloads in a few seconds when you type again."
+        case .heldForMemory:
+            badge = StatusBadge(kind: .off, label: "Unloaded")
+            subtitle = "Free memory is low, so the model stays out. It reloads when enough memory is free."
+        case .missing:
+            badge = StatusBadge(kind: .attention, label: "Deleted")
+            subtitle = "The downloaded model was deleted. It downloads again when you type."
         case .failed:
             badge = StatusBadge(kind: .error, label: "Failed")
             subtitle = "\(state.menuLabel). Check your connection and free disk space."
@@ -211,8 +231,8 @@ struct SetupSettingsView: View {
             action: state.isFailed ? (title: "Retry", perform: { coordinator.retryModelLoad() }) : nil)
     }
 
-    /// macOS's own inline prediction collides visually with our ghost. One button writes the
-    /// global key, only on click, and a second one undoes it. The manual steps stay as the fallback.
+    /// macOS's own inline prediction collides visually with our ghost. One button writes the global
+    /// key, only on click, and a second one undoes it. The manual steps stay as the fallback.
     private var inlinePredictionRow: some View {
         let toggle = inlinePrediction.toggle
         let badge: StatusBadge

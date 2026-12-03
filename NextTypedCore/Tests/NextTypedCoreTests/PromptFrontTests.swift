@@ -15,9 +15,8 @@ import Testing
     }
 
     @Test func personalizationLeadsTheFrontAheadOfEverythingElse() {
-        // front-most on two axes — least volatile (contextSwitch cadence) and lowest direct
-        // pull (a voice *frame*, not next-token content). Being first also means it is the first segment
-        // the token window evicts, which is aligned with need, not a bug.
+        // Being first also means it is the first segment the token window evicts, which is aligned with
+        // need, not a bug.
         let result = PromptFront.build(
             prefix: "PREFIX",
             personalization: "VOICE",
@@ -116,7 +115,7 @@ import Testing
     // MARK: the disjointness guard
 
     @Test func aSegmentContainingTheNearCaretTailIsDropped() {
-        // Re-feeding the text being typed craters acceptance (offline measurements) — so a segment that
+        // Re-feeding the text being typed craters acceptance (eval/FINDINGS.md B) — so a segment that
         // already contains the near-caret tail is dropped whole.
         let prefix = "Der Bericht über die Latenzmessung ist fertig und liegt bei"
         let result = PromptFront.build(prefix: prefix, windowContext: "Vorher: " + prefix + " …")

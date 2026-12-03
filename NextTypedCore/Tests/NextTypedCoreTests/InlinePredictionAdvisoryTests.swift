@@ -30,7 +30,7 @@ struct InlinePredictionAdvisoryTests {
         #expect(InlinePredictionStatus.advisory(for: .off) == .satisfied)
     }
 
-    @Test("The nudge keeps ADR-0037's absent-means-enabled default")
+    @Test("The nudge keeps the absent-means-enabled default")
     func nudgeDefaultsToPresenting() {
         #expect(InlinePredictionStatus.nudgeShouldPresent(for: .unknown))
         #expect(InlinePredictionStatus.nudgeShouldPresent(for: .on))

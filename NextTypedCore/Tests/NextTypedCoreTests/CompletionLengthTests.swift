@@ -1,9 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// The user-facing Short / Medium / Long completion length — three
-/// named steps over the *display window*, all of them inside the already-decoded 8-word
-/// buffer, so no step costs a decode.
+/// The user-facing Short / Medium / Long completion length — three named steps over the *display
+/// window*, all of them inside the already-decoded 8-word buffer, so no step costs a decode.
 @Suite struct CompletionLengthTests {
     @Test func stepsMapToTheDecidedWordCounts() {
         #expect(CompletionLength.short.maxWords == 3)
@@ -12,7 +11,7 @@ import Testing
     }
 
     @Test func mediumIsTheShippingDefaultAndMatchesTheOldConstant() {
-        // The pre-setting behaviour was a hard 5-word window (the display cap).
+        // The pre-setting behaviour was a hard 5-word window.
         #expect(CompletionLength.default == .medium)
         #expect(DisplayWindow.defaultMaxWords == 5)
     }

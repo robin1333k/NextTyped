@@ -5,10 +5,10 @@ import Testing
 /// whenever the host exposes no per-character font, so the ghost is still sized to match the host.
 ///
 /// Two paths share it: the overlay's existing no-host-font fallback (TextEdit/Notes/claude.ai where
-/// `kAXAttributedStringForRange` carries no `.font`), and the Electron **text-marker** caret path
-/// , whose attributed string also carries no font, so the size must come
-/// from the marker rect's line-height. Lifting the formula out of `OverlayWindowController` de-magics
-/// the `0.82` factor + `11 pt` floor and makes it the single tested source of truth.
+/// `kAXAttributedStringForRange` carries no `.font`), and the Electron **text-marker** caret path,
+/// whose attributed string also carries no font, so the size must come from the marker rect's
+/// line-height. Lifting the formula out of `OverlayWindowController` de-magics the `0.82` factor +
+/// `11 pt` floor and makes it the single tested source of truth.
 @Suite struct GhostFontMetricsTests {
     @Test func typicalElectronMarkerLineHeight() {
         // The runtime probe (Claude Desktop, 2026-06-22) measured an 18 pt marker line box.

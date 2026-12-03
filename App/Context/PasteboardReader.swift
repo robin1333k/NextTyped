@@ -15,8 +15,8 @@ protocol ClipboardReading: Sendable {
 /// 1. `changeCount` (no content read) feeds `ClipboardAgeTracker`, so the first-seen age of a copy
 ///    is known even before the toggle is switched on.
 /// 2. With the toggle off the reader stops. Nothing else is touched.
-/// 3. `accessBehavior ==.alwaysDeny` (macOS 15.4+, the "Paste from Other Apps" setting) returns an
-///    `osDenied` snapshot and stops.
+/// 3. `accessBehavior == .alwaysDeny` (macOS 15.4+, the "Paste from Other Apps" setting) returns an
+///    `osDenied` snapshot and stops: the user refused pasteboard access to every app.
 /// 4. The type list is read for the nspasteboard.org concealed and transient markers.
 /// 5. The string is read only if `mayReadContent` says the verdict could still be `inject`. A
 ///    content read is what raises the macOS paste alert, so every earlier return avoids it.
@@ -89,8 +89,8 @@ final class PasteboardReader: ClipboardReading, @unchecked Sendable {
     }
 }
 
-/// Decides the clipboard context for one predict. `ContextAssembler` calls it only for an enabled app
-/// , so a disabled app never reaches the pasteboard or logs a `[clip]` line.
+/// Decides the clipboard context for one predict. `ContextAssembler` calls it only for an enabled app,
+/// so a disabled app never reaches the pasteboard or logs a `[clip]` line.
 ///
 /// An actor on purpose: the assembler is on the main actor, where the event tap runs, and a pasteboard
 /// read can block (a promised type waits for the source app, the macOS paste alert waits for the

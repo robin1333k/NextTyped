@@ -3,10 +3,10 @@ import Foundation
 /// What "the Settings window is in front of the user" means, as a decidable proposition.
 ///
 /// This exists because the proposition — not the AppKit call — is what three consecutive runtime
-/// attempts got wrong (`/06`). Each one measured **`NSApp.isActive`** and treated
-/// it as the answer, so a run in which the *process* was active while the *window* sat behind another
-/// app short-circuited every fallback and logged nothing: a failing open was byte-identical in the log
-/// to a succeeding one. Five silent cycles were read as five successes and were not.
+/// attempts got wrong (`/06`). Each one measured **`NSApp.isActive`** and treated it as the answer, so
+/// a run in which the *process* was active while the *window* sat behind another app short-circuited
+/// every fallback and logged nothing: a failing open was byte-identical in the log to a succeeding
+/// one. Five silent cycles were read as five successes and were not.
 ///
 /// The rule is therefore a conjunction of four independent facts, and lives in Core so it can be
 /// pinned by tests rather than re-derived at each call site. Reading the four facts out of AppKit
@@ -49,9 +49,7 @@ public struct WindowFrontingState: Equatable, Sendable {
     }
 }
 
-/// The verdict on one open attempt. The raw values double as greppable log tokens (the
-/// `PrefixReuse.rebuildCause` convention), because the acceptance criterion is
-/// that the logged verdict matches what the user sees on a **good** and a **bad** open alike.
+/// The verdict on one open attempt.
 public enum WindowFrontingVerdict: String, Equatable, Sendable, CaseIterable {
     /// On screen, unobscured, key, and the app holds the foreground.
     case fronted

@@ -4,10 +4,10 @@
 /// Four *named steps* (Short, Medium, Long and the word-only step), not a raw word count: the stored preference records the step the user chose,
 /// so re-tuning what a step means (3/5/8 today) does not invalidate what is already persisted.
 ///
-/// The whole range fits inside what is **already decoded** — `predict()` returns an 8-word buffer
-/// (the decode safety cap) and Core paints a window of it, so this changes only how much
-/// of an existing clause is visible: no extra decode steps, no latency change, no interaction with
-/// clause-stop, and `Tab`-accept is untouched because it always peels from the full buffer.
+/// The whole range fits inside what is **already decoded** — `predict()` returns an 8-word buffer (the decode
+/// safety cap) and Core paints a window of it, so this changes only how much of an existing clause is
+/// visible: no extra decode steps, no latency change, no interaction with clause-stop, and `Tab`-accept is
+/// untouched because it always peels from the full buffer.
 ///
 /// The window is a **ceiling, never a target**: `DisplayWindow.windowed` cuts after the last real
 /// word, so a 3-word buffer renders in full at every setting — nothing pads.
@@ -15,13 +15,11 @@ public enum CompletionLength: String, CaseIterable, Sendable {
     case short
     case medium
     case long
-    /// Finishes the word being typed and never proposes the next one. The window is the
+    /// Finishes the word being typed and never proposes the next one (CT-83). The window is the
     /// remainder of the current word (`DisplayWindow.windowed(_:length:)`), a prefix at a word
     /// boundary shows nothing (`allowsContinuation`). The decode buffer is unchanged.
     case word
 
-    /// The "≤5 words" setting is `.medium`; `.long` is the decode cap itself, so the window can reveal
-    /// the whole buffer without ever asking for another token.
     public var maxWords: Int {
         switch self {
         case .short: return 3

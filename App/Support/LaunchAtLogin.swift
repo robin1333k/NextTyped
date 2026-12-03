@@ -1,10 +1,8 @@
 import ServiceManagement
 
-/// Launch-at-login via `SMAppService.mainApp` (macOS 13+, fits the macOS 14+ target).
-/// A thin wrapper so the AppCoordinator never touches
-/// `ServiceManagement` directly and the authoritative on/off is always the live service `status`
-/// (not a mirrored `UserDefaults` bool that can drift from what the user set in System Settings →
-/// Login Items).
+/// A thin wrapper so the AppCoordinator never touches `ServiceManagement` directly and the
+/// authoritative on/off is always the live service `status` (not a mirrored `UserDefaults` bool
+/// that can drift from what the user set in System Settings → Login Items).
 enum LaunchAtLogin {
     /// Whether the app is currently registered to launch at login. Reads the live service status, so it
     /// reflects a change the user made in System Settings, not just our last write.

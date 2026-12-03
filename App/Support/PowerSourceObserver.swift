@@ -2,9 +2,9 @@ import NextTypedCore
 import Foundation
 import IOKit.ps
 
-/// Reports where the Mac draws power from. Reads `IOPSGetProvidingPowerSourceType` once at
-/// `start` and again on every IOKit power-source notification. "Battery Power" maps to `.battery`,
-/// every other answer (AC, UPS, unknown) to `.ac`, so an unreadable source never silences suggestions.
+/// Reports where the Mac draws power from. Reads `IOPSGetProvidingPowerSourceType` once at `start` and
+/// again on every IOKit power-source notification. "Battery Power" maps to `.battery`, every other
+/// answer (AC, UPS, unknown) to `.ac`, so an unreadable source never silences suggestions.
 ///
 /// In DEBUG builds the `powerSourceOverride` defaults key (`battery` or `ac`) wins and IOKit is
 /// ignored, which is how the harness drives the battery posture on a desktop.

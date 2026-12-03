@@ -1,9 +1,9 @@
 import Testing
 @testable import NextTypedCore
 
-/// `DisplayWindow` is the *sliding display window* over the full continuation buffer:
-/// the engine now returns the whole decoded clause as the buffer and only the first
-/// few words are painted, so `Tab` reveals already-decoded words with no re-inference.
+/// `DisplayWindow` is the *sliding display window* over the full continuation buffer: the engine now
+/// returns the whole decoded clause as the buffer and only the first few words are painted, so `Tab`
+/// reveals already-decoded words with no re-inference.
 @Suite struct DisplayWindowTests {
     @Test func fewerWordsThanTheCapReturnsTheWholeBuffer() {
         #expect(DisplayWindow.windowed(" world", maxWords: 5) == " world")

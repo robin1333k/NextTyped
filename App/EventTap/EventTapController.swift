@@ -11,7 +11,7 @@ enum TapEvent: Sendable {
                                     //   (backspace/forward-delete): the caret is about to move
                                     //   / text shrinks → hide the stale ghost; the AXObserver drives regen.
                                     // The two payloads exist only for the own-inserted capture buffer
-                                    // , which — unlike the suggestion loop — must tell
+                                    //   , which — unlike the suggestion loop — must tell
                                     //   these keys apart: `deletion` so the buffer shrinks with the text,
                                     //   `lineBreak` so two lines aren't concatenated into one run.
     case dismiss                    // Esc → hard clear + mute proactive regen ("regenerate, don't discard")
@@ -23,16 +23,16 @@ enum TapEvent: Sendable {
 }
 
 // `TapDecision` is now defined in `NextTypedCore` (lifted there so `SuggestionSession.interceptKey`
-// can return it). Imported via `NextTypedCore` above; the tap consumes it unchanged.
+// can return it, so the pure reducer decides what a key does). Imported via `NextTypedCore` above; the tap
+// consumes it unchanged.
 
 /// Global `CGEventTap` at `kCGSessionEventTap`.
 ///
 /// Skeleton scope: the tap source is added to the MAIN run loop, so the callback
 /// runs on the main thread and can call the `@MainActor` handler directly. The
 /// handler is fast (a pure state-machine step + scheduling a Task), so it won't
-/// stall input.
-/// TODO(hardening): move the tap to a DEDICATED run-loop thread so a busy main
-/// thread can't starve it.
+/// stall input. TODO(hardening): move the tap to a DEDICATED run-loop thread so
+/// a busy main thread can't starve it.
 @MainActor
 final class EventTapController {
     typealias Handler = @MainActor (TapEvent) -> TapDecision
@@ -40,8 +40,8 @@ final class EventTapController {
     private var handler: Handler?
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    /// The user's chords for accept word, accept all and dismiss. The coordinator sets it at
-    /// launch and on every rebind; the classifier reads it per keyDown.
+    /// The user's chords for accept word, accept all and dismiss. The coordinator sets it at launch
+    /// and on every rebind; the classifier reads it per keyDown.
     var bindings: InterceptBindings = .defaults
     /// Re-enables of our tap since launch (process lifetime), logged as `count=`.
     private(set) var reenableCount = 0
@@ -128,8 +128,8 @@ final class EventTapController {
         let flags = event.flags
         let keyCode = Int(event.getIntegerValueField(.keyboardEventKeycode))
 
-        // Route the keyDown by keycode + modifiers in pure Core (unit-tested in `KeyClassifierTests`).
-        // A `nil` result means "candidate typed character" — fall through to the printability check below.
+        // Route the keyDown by keycode + modifiers in pure Core (unit-tested in `KeyClassifierTests`). A
+        // `nil` result means "candidate typed character" — fall through to the printability check below.
         // Tab → accept a word (or apply a pending correction; precedence decided in Core). Deletes
         // (backspace / forward-delete) are caret moves so the stale ghost is hidden + regenerated at the
         // retreating caret instead of lingering.
@@ -139,8 +139,8 @@ final class EventTapController {
             command: flags.contains(.maskCommand),
             control: flags.contains(.maskControl),
             shift: flags.contains(.maskShift),
-            // Read for Tab only — it is what separates accept-word from accept-all.
-            // Without it ⌥Tab is indistinguishable from plain Tab.
+            // Read for Tab only — it is what separates accept-word from accept-all. Without it
+            // ⌥Tab is indistinguishable from plain Tab.
             option: flags.contains(.maskAlternate),
             // The three intercept keys are the user's chords; defaults Tab, ⌥Tab, Esc.
             bindings: bindings,
@@ -150,10 +150,12 @@ final class EventTapController {
         case .screenshotShortcut: return .screenshotShortcut
         case .modifierShortcut:   return .ignore
         case .acceptWord:         return .command(.tab)
-        // ⌥Tab — accept the whole buffer. Intercepted under the SAME ghost-visible gate as Tab
-        // : the reducer answers `.passThrough` with nothing showing, so ⌥Tab is
-        // untouched in every app the rest of the time.
+        // ⌥Tab — accept the whole buffer. Intercepted under the SAME ghost-visible gate as Tab: the
+        // reducer answers `.passThrough` with nothing showing, so ⌥Tab is untouched in every app the
+        // rest of the time.
         case .acceptAll:          return .command(.acceptAll)
+        // Unassigned until the user records a chord; taken under the same ghost-visible gate.
+        case .acceptClause:       return .command(.acceptClause)
         case .dismiss:            return .dismiss
         case .caretMove:
             // An undo or redo changes an unknown amount of text: it carries `.undone`, which ends the

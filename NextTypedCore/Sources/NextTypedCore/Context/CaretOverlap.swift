@@ -1,8 +1,7 @@
-/// The **inline-vs-bubble overlap decision**, lifted out of the AX layer so the
-/// surface-independent logic is unit-testable. `CaretLocator` reads the AX
-/// geometry and feeds it here; this type decides whether there is host text to the **right** of
-/// the caret (same line ⇒ inline would paint over it) or **below** it (a wrapping continuation
-/// would collide).
+/// The **inline-vs-bubble overlap decision**, lifted out of the AX layer so the surface-independent
+/// logic is unit-testable. `CaretLocator` reads the AX geometry and feeds it here; this type
+/// decides whether there is host text to the **right** of the caret (same line ⇒ inline would paint
+/// over it) or **below** it (a wrapping continuation would collide).
 ///
 /// Why it exists: deciding overlap purely from "the glyph box of the character after the caret"
 /// fails differently per surface — on claude.ai (Safari ProseMirror) that box starts *left* of the
@@ -43,17 +42,17 @@ public enum CaretOverlap {
     ///   next-glyph scan (`markerNextVisibleRect`) can be *dead* — returning `nil` even though text
     ///   provably follows the caret. Defaults to `true` so every CFRange caller (TextEdit/Safari/Notes)
     ///   and every existing test is byte-identical.
-    /// Decision: not at end-of-field, AND a real next glyph that is on the same line AND not to the
-    /// left of the caret. The left-of-caret rejection kills the claude.ai ProseMirror false positive
-    /// where the next-glyph box starts a couple of points left of the caret at end-of-text.
-    /// Index-signal fallback (Option C): on the Electron marker path the
-    /// next-glyph scan can be dead (`next == nil`) even though text follows the caret. Trust the
-    /// surface-independent index proof instead — but ONLY when it actually holds: both indices known
-    /// AND `caretIndex < valueLength`. Note this is *stronger* than "`isAtEndOfField` returned false",
-    /// which is also false when the length is UNKNOWN (`valueLength == nil` short-circuits it) — an
-    /// unknown length is not proof that text follows, so it must fall through to geometry (`next == nil`
-    /// ⇒ inline, unchanged), not force a bubble over a possibly-empty tail. A real marker `next` box is
-    /// trustworthy, so it still takes the geometry path.
+    /// Decision: not at end-of-field, AND a real next glyph that is on the same line AND not to the left
+    /// of the caret. The left-of-caret rejection kills the claude.ai ProseMirror false positive where
+    /// the next-glyph box starts a couple of points left of the caret at end-of-text. Index-signal
+    /// fallback (Option C): on the Electron marker path the next-glyph scan can be dead (`next == nil`)
+    /// even though text follows the caret. Trust the surface-independent index proof instead — but ONLY
+    /// when it actually holds: both indices known AND `caretIndex < valueLength`. Note this is
+    /// *stronger* than "`isAtEndOfField` returned false", which is also false when the length is UNKNOWN
+    /// (`valueLength == nil` short-circuits it) — an unknown length is not proof that text follows, so
+    /// it must fall through to geometry (`next == nil` ⇒ inline, unchanged), not force a bubble over a
+    /// possibly-empty tail. A real marker `next` box is trustworthy, so it still takes the geometry
+    /// path.
     public static func hasTextToRight(caretIndex: Int?, valueLength: Int?,
                                       caret: GlyphBox, next: GlyphBox?,
                                       nextGeometryReliable: Bool = true) -> Bool {

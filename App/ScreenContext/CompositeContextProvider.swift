@@ -1,10 +1,10 @@
 import NextTypedCore
 import Foundation
 
-/// Composes the two context mechanisms at the App layer: `AXContextProvider`
-/// assembles the prefix, `windowContext`, `replyContext` and the field descriptor; this adds the
-/// pixel-derived `ocrContext` on top. The `ContextProvider` seam is unchanged — the loop
-/// still sees one provider returning one `TypingContext`.
+/// Composes the two context mechanisms at the App layer: `AXContextProvider` assembles the prefix,
+/// `windowContext`, `replyContext` and the field descriptor; this adds the pixel-derived `ocrContext`
+/// on top. The `ContextProvider` seam is unchanged — the loop still sees one provider returning one
+/// `TypingContext`.
 ///
 /// The merge is deliberately trivial, and the ordering matters: AX runs **first** so its
 /// `windowContext` can be handed to the OCR side as the other half of the **OCR↔AX value-check**

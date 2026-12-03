@@ -6,7 +6,7 @@ enum SpellingVariantTable {
 
     static func table(for variant: SpellingVariant) -> [String: String] {
         switch variant {
-        case .off: return [:]
+        case .off, .swissGerman: return [:]
         case .british: return british
         case .canadian: return canadian
         }

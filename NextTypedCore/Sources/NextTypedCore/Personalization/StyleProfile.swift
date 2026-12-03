@@ -1,17 +1,15 @@
 import Foundation
 
 /// One stored sentence of the user's own writing — the channel that transfers **voice** into a base
-/// completion model (the `windowContext` eval showed prose lifts acceptance where word-bags
-/// do not).
+/// completion model (the `windowContext` eval showed prose lifts acceptance where word-bags do not).
 public struct StyleExemplar: Codable, Equatable, Sendable {
-    /// The sentence as the user wrote it (own-inserted text only).
+    /// The sentence as the user wrote it.
     public var text: String
-    /// Monotonic **capture ordinal**, not a wall-clock date: Core stays time-free, and
-    /// LRU eviction plus the retrieval recency term only ever need an *order*.
+    /// Monotonic **capture ordinal**, not a wall-clock date: Core stays time-free, and LRU eviction plus
+    /// the retrieval recency term only ever need an *order*.
     public var capturedAt: Int
     /// Dominant language tag, set by the App at capture (`NLLanguageRecognizer`). Stored now so a
-    /// **language-selective ship** (plausibly EN-GO / DE-no-GO) needs no re-learn; nothing
-    /// filters on it yet.
+    /// **language-selective ship** needs no re-learn; nothing filters on it yet.
     public var language: String?
 
     public init(text: String, capturedAt: Int, language: String? = nil) {
@@ -51,17 +49,74 @@ public struct StyleProfile: Codable, Equatable, Sendable {
     public var terms: [String: TermStat] = [:]
     /// The capture ordinal. Advanced once per `ingest`, i.e. once per committed field.
     public var clock: Int = 0
+    /// Words the user kept as written against a spelling correction (the ignore list of
+    /// `SpellRefusalLedger`, case-folded). A refused correction is the user's own typed text left
+    /// standing, so it is a style-forming source. Not an exemplar and not a term: nothing in retrieval
+    /// reads it, and `reset()` clears it with the rest.
+    public var keptAsWritten: Set<String> = []
+    /// Terms the user removed from the learned list, lowercased. `countTerms` skips them, so the next
+    /// capture does not learn the same term again. Cleared by `reset()`.
+    public var forgotten: Set<String> = []
 
-    /// True while nothing has been learned: no sentence and no term. The Privacy pane disables its delete
-    /// row on this.
-    public var isEmpty: Bool { exemplars.isEmpty && terms.isEmpty }
+    /// True while nothing is stored: no sentence, no term, no kept word and no forgotten term. The
+    /// Privacy pane disables its delete row on this, so a file that still holds forgotten terms can
+    /// be deleted.
+    public var isEmpty: Bool {
+        exemplars.isEmpty && terms.isEmpty && keptAsWritten.isEmpty && forgotten.isEmpty
+    }
 
-    // MARK: Tunables (at the lower/middle end of the design ranges)
+    /// True while the learned-profile list has a row to show. The forgotten set is never listed.
+    public var hasLearnedItems: Bool { !(exemplars.isEmpty && terms.isEmpty && keptAsWritten.isEmpty) }
 
-    /// ~1000–2000 exemplars. At ~50–100 B each this is a few hundred KB — negligible on disk and
-    /// against the RAM budget.
+    enum CodingKeys: String, CodingKey { case exemplars, terms, clock, keptAsWritten, forgotten }
+
+    /// `keptAsWritten` and `forgotten` are read with `decodeIfPresent`, so a profile written before
+    /// those fields existed still loads.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        exemplars = try c.decode([StyleExemplar].self, forKey: .exemplars)
+        terms = try c.decode([String: TermStat].self, forKey: .terms)
+        clock = try c.decode(Int.self, forKey: .clock)
+        keptAsWritten = try c.decodeIfPresent(Set<String>.self, forKey: .keptAsWritten) ?? []
+        forgotten = try c.decodeIfPresent(Set<String>.self, forKey: .forgotten) ?? []
+    }
+
+    /// Remember a word the user kept as written. Returns `true` when it was new.
+    @discardableResult
+    public mutating func keepAsWritten(_ word: String) -> Bool {
+        keptAsWritten.insert(word.lowercased()).inserted
+    }
+
+    /// Remove one stored sentence by its position in `exemplars` (oldest first). Returns `false` for an
+    /// index that is out of range.
+    @discardableResult
+    public mutating func removeExemplar(at index: Int) -> Bool {
+        guard exemplars.indices.contains(index) else { return false }
+        exemplars.remove(at: index)
+        return true
+    }
+
+    /// Remove a term and remember it in `forgotten`, so the next capture does not learn it again.
+    /// Returns `false` when the profile holds no such term.
+    @discardableResult
+    public mutating func removeTerm(_ term: String) -> Bool {
+        let key = term.lowercased()
+        guard terms.removeValue(forKey: key) != nil else { return false }
+        forgotten.insert(key)
+        return true
+    }
+
+    /// Remove a word from the kept-as-written list. Returns `false` when it was not there.
+    @discardableResult
+    public mutating func removeKeptWord(_ word: String) -> Bool {
+        keptAsWritten.remove(word.lowercased()) != nil
+    }
+
+    // MARK: Tunables (at their lower/middle end)
+
+    /// ~1000–2000 exemplars (§5).
     public static let exemplarCap = 1500
-    /// ~500–1000 terms.
+    /// ~500–1000 terms (§6).
     public static let termCap = 800
     /// Below this the profile injects **nothing** (§9): a single sentence would skew rather than prime,
     /// so first-run is a clean no-op instead of a wrong guess.
@@ -112,18 +167,19 @@ public struct StyleProfile: Codable, Equatable, Sendable {
         evictExemplars()
     }
 
-    /// Forget everything (the Privacy-pane reset; the App additionally deletes the file and
-    /// the Keychain key, which is what makes the reset irreversible).
+    /// Forget everything (the Privacy-pane reset, which is what makes the reset irreversible).
     public mutating func reset() {
         exemplars = []
         terms = [:]
         clock = 0
+        keptAsWritten = []
+        forgotten = []
     }
 
     // MARK: Segmentation
 
     /// Cut an own-inserted stream into exemplar-sized clauses with the **existing** `ClauseStop` boundary
-    /// rule (one definition of "where does a sentence end" across the whole system).
+    /// rule.
     ///
     /// The trailing fragment with no boundary yet is **dropped**: focus left mid-sentence, and half a
     /// sentence is not a voice sample.
@@ -191,12 +247,13 @@ public struct StyleProfile: Codable, Equatable, Sendable {
         let tokens = Self.tokens(clause)
         for (index, token) in tokens.enumerated() {
             guard Self.isCharacteristic(token) else { continue }
-            bump(token)
+            if !forgotten.contains(token) { bump(token) }
             // Bigrams catch multi-word names ("Claude Desktop"). Only when BOTH halves are
             // characteristic — pairing a function word with a term ("in Claude") is not a phrase.
             let next = index + 1
             if next < tokens.count, Self.isCharacteristic(tokens[next]) {
-                bump(token + " " + tokens[next])
+                let phrase = token + " " + tokens[next]
+                if !forgotten.contains(phrase) { bump(phrase) }
             }
         }
     }

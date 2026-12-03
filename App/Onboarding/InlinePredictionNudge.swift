@@ -1,8 +1,7 @@
 import AppKit
 import NextTypedCore
 
-/// One-time, dismissible **first-run nudge** to disable macOS's own inline text prediction
-/// .
+/// One-time, dismissible **first-run nudge** to disable macOS's own inline text prediction.
 ///
 /// macOS (Sonoma 14.2+) ships system-wide inline predictive text — gray next-word suggestions in
 /// native fields, accepted with `Tab`. Our ghost is *also* `Tab`-accepted, so with both features on
@@ -12,17 +11,17 @@ import NextTypedCore
 /// once, removing the competing ghost at the source.
 ///
 /// **Soft hint only.** The OS enablement lives in the **undocumented** `NSGlobalDomain` key
-/// `NSAutomaticInlinePredictionEnabled` (Boolean; **absent ⇒ enabled**, the macOS default). We read it *defensively* and **never gate behavior on it** — it only decides whether to
-/// show a dismissible hint. If the key is absent, renamed, or a non-Bool, we degrade by treating the
-/// feature as enabled (so the nudge still informs the user; it is harmless if they already disabled it).
+/// `NSAutomaticInlinePredictionEnabled` (Boolean; **absent ⇒ enabled**, the macOS default). If the key
+/// is absent, renamed, or a non-Bool, we degrade by treating the feature as enabled (so the nudge still
+/// informs the user; it is harmless if they already disabled it).
 ///
 /// That default is right **here and only here**, because the cost of guessing wrong is one dismissible
 /// dialog. The *persistent* Settings → Setup row reads the same key through the same accessor but
 /// renders nothing on an unknown — see `InlinePredictionStatus` in Core, which owns both readings so
 /// the two surfaces cannot drift into disagreeing about what was read.
 ///
-/// The reading itself is Core-tested; the alert and the `CFPreferences` read are not unit-testable,
-/// so verify them at runtime.
+/// The reading itself is Core-tested; the alert and the `CFPreferences` read are not unit-testable —
+/// runtime-verify.
 @MainActor
 enum InlinePredictionNudge {
     /// Our own one-time guard (in the app's `UserDefaults` domain — distinct from the OS key below).
@@ -54,8 +53,8 @@ enum InlinePredictionNudge {
         return .reading(of: raw as? Bool)
     }
 
-    /// The `CFPreferences` side of the Settings button. It writes
-    /// `NSGlobalDomain` and flushes, so other processes see the change without waiting for our exit.
+    /// The `CFPreferences` side of the Settings button. It writes `NSGlobalDomain` and flushes, so
+    /// other processes see the change without waiting for our exit.
     struct GlobalStore: OSInlinePredictionStore {
         func readValue() -> Bool? {
             CFPreferencesAppSynchronize(kCFPreferencesAnyApplication)
@@ -91,8 +90,8 @@ enum InlinePredictionNudge {
         UserDefaults.standard.set(true, forKey: shownKey)
         #if DEBUG
         // Log the value that was actually read, never a hardcoded assumption about it: this issue
-        // family has already lost runtime sessions to log lines asserting facts they never checked
-        // . Observed 2026-08-28 claiming "absent" with the key present and `true`.
+        // family has already lost runtime sessions to log lines asserting facts they never checked.
+        // Observed 2026-08-28 claiming "absent" with the key present and `true`.
         acLog("[nudge]: presenting macOS inline-prediction nudge (\(osFeatureKey)=\(reading.rawValue))")
         #endif
 

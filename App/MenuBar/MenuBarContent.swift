@@ -13,12 +13,18 @@ struct MenuBarContent: View {
         // Another app interferes with our event tap. First item; the icon never changes.
         if let notice = coordinator.hostNotice {
             Text(notice.menuText)
+            if case .setupHint(let hint) = notice {
+                Button("Don't show again for this app") { coordinator.dismissSetupHint(hint) }
+            }
             Divider()
         }
 
-        // Model status — "Loading model…" / "Downloading model… NN%" on first run
-        // until it's ready.
+        // Model status — "Loading model…" / "Downloading model… NN%" on first run until
+        // it's ready.
         Text(coordinator.modelLoadState.menuLabel)
+        if let detail = coordinator.modelLoadState.menuDetail {
+            Text(detail)
+        }
 
         // Recoverable failure (no network / low disk): offer a retry rather than requiring a relaunch.
         if coordinator.modelLoadState.isFailed {
@@ -30,14 +36,15 @@ struct MenuBarContent: View {
             Button("Unload model now") { coordinator.unloadModelNow() }
         }
 
-        // Why the last field has a ghost or not. The verdict is in memory only and is
-        // cleared on an app switch; the menu never changes the icon.
+        // Why the last field has a ghost or not. The verdict is in memory only and is cleared on
+        // an app switch; the menu never changes the icon.
         let status = coordinator.surfaceStatus
-        Text(SurfaceStatusText.line(for: status, appName: coordinator.temporaryQuietTarget?.name))
-        // "Complete in <App>": the permanent per-app switch for the app the user writes in. It shows
-        // the effective state (default mode and blocklist included) and writes the Apps-pane override.
-        // "Complete on <host>" comes first when the last page had a host: a site rule beats the app
-        // rule, so the app entry says so when this site has its own.
+        Text(SurfaceStatusText.line(for: status, appName: coordinator.temporaryQuietTarget?.name,
+                                    pausedLine: coordinator.pausedStatusText))
+        // "Complete in <App>": the permanent per-app switch for the app the user writes in. It shows the
+        // effective state (default mode and blocklist included) and writes the Apps-pane override.
+        // "Complete on <host>" comes first when the last page had a host: a site rule beats the app rule,
+        // so the app entry says so when this site has its own.
         if let site = coordinator.menuSite {
             Toggle("Complete on \(site.host)", isOn: Binding(
                 get: { coordinator.menuSiteEnabled },
@@ -52,8 +59,20 @@ struct MenuBarContent: View {
             }
         }
 
-        // On-demand mode: why suggestions are not appearing by themselves. Shown only while
-        // the posture is active. The other reasons are folded into `SurfaceStatus`; this one is its own line.
+        // Adds a word of the ghost on screen to the never-suggest list. Disabled when no ghost is current.
+        let blockCandidates = coordinator.blockWordCandidates
+        Menu("Never suggest…") {
+            ForEach(blockCandidates, id: \.self) { word in
+                Button(word) { coordinator.blockGhostWord(word) }
+            }
+        }
+        .disabled(blockCandidates.isEmpty)
+
+        // Brings back the ghost an Esc hid in the last 10 seconds; enabled only while that is possible.
+        Button("Show dismissed suggestion") { coordinator.handleRedrawDismissedHotkey() }
+            .disabled(!coordinator.canRedrawDismissed)
+
+        // On-demand mode: why suggestions are not appearing by themselves.
         if coordinator.batteryOnDemandActive {
             Text("On battery: press \(coordinator.forceActivateShortcutDescription ?? "the shortcut") for a suggestion")
         }
@@ -61,11 +80,17 @@ struct MenuBarContent: View {
         Divider()
 
         Toggle("Paused", isOn: $coordinator.isPaused)
+        // A pause that ends by itself. Choosing one replaces a running pause; the Paused toggle ends it.
+        Menu("Pause for") {
+            Button("30 minutes") { coordinator.startTimedPause(.thirtyMinutes) }
+            Button("1 hour") { coordinator.startTimedPause(.oneHour) }
+            Button("Until tomorrow") { coordinator.startTimedPause(.untilTomorrow) }
+        }
 
-        // Temporary per-app quiet. A transient layer above the Apps-pane
-        // preference: it can only suppress, it never writes what the user set, and it does not survive
-        // a relaunch. The target is the app the user is WRITING in — by the time this menu is open,
-        // NextTyped itself is frontmost, so the coordinator tracks the last other app instead.
+        // Temporary per-app quiet. A transient layer above the Apps-pane preference: it can only
+        // suppress, it never writes what the user set, and it does not survive a relaunch. The target
+        // is the app the user is WRITING in — by the time this menu is open, NextTyped itself is
+        // frontmost, so the coordinator tracks the last other app instead.
         if let target = coordinator.temporaryQuietTarget {
             if coordinator.temporarilyQuietBundleIDs.contains(target.bundleID) {
                 // The explicit half of decision 3c: pressing this puts a ghost back at the caret at
@@ -87,8 +112,8 @@ struct MenuBarContent: View {
             }
         }
 
-        // Launch at login. Bound through the coordinator setter so the toggle
-        // reflects the authoritative SMAppService status (a denial in System Settings leaves it off).
+        // Launch at login. Bound through the coordinator setter so the toggle reflects the
+        // authoritative SMAppService status (a denial in System Settings leaves it off).
         Toggle("Launch at login", isOn: Binding(
             get: { coordinator.launchAtLogin },
             set: { coordinator.setLaunchAtLogin($0) }))
@@ -98,7 +123,7 @@ struct MenuBarContent: View {
             get: { coordinator.showWordCountInMenuBar },
             set: { coordinator.setShowWordCountInMenuBar($0) }))
 
-        // Learning off and profile deleted in one step. Shown only while there is
+        // CT-89: learning off and profile deleted in one step. Shown only while there is
         // something to stop or delete. The confirmation runs before anything changes.
         if coordinator.showsStopLearningMenuItem {
             Button("Stop learning and delete profile…") { confirmStopLearning() }
@@ -128,6 +153,7 @@ struct MenuBarContent: View {
         .keyboardShortcut(",", modifiers: .command)
 
         Button("Quit NextTyped") {
+            LifecycleRecorder.shared.noteUserChoseQuit()
             NSApplication.shared.terminate(nil)
         }
         .keyboardShortcut("q", modifiers: .command)
@@ -138,7 +164,7 @@ struct MenuBarContent: View {
     private func confirmStopLearning() {
         let alert = NSAlert()
         alert.messageText = "Stop learning and delete everything NextTyped has learned about your writing?"
-        alert.informativeText = "Learning is switched off. The encrypted profile and its key are removed. "
+        alert.informativeText = "Learning is switched off. The encrypted profile, your details and their key are removed. "
             + "Usage statistics are kept; they hold no text."
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Stop and delete")

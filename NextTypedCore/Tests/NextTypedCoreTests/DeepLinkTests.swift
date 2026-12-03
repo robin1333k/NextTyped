@@ -41,9 +41,15 @@ struct DeepLinkTests {
         #expect(try parse("nexttyped:///apps") == .failure(.unknownHost))
     }
 
+    @Test("The scheme is case-insensitive")
+    func schemeCase() throws {
+        #expect(try parse("NextTyped://settings/apps") == .success(.openSettings(pane: .apps)))
+    }
+
     @Test("A foreign scheme is rejected")
     func unknownScheme() throws {
         #expect(try parse("https://settings/apps") == .failure(.unknownScheme))
+        #expect(try parse("typed://settings/apps") == .failure(.unknownScheme))
     }
 
     @Test("An unknown pane, or extra path segments, is rejected")

@@ -12,14 +12,11 @@ public enum TextDeletion: Equatable, Sendable {
     case undone
 }
 
-/// The **own-inserted capture buffer** — the mechanism that makes "own text only" true by
-/// construction rather than by assumption.
+/// The **own-inserted capture buffer** — the mechanism that makes "own text only" true by construction
+/// rather than by assumption.
 ///
-/// The profile may only ever learn text the user **typed or accepted**. The rejected alternative was to
-/// read the field's settled AX value at blur, which routinely contains *foreign* text: a `>`-quoted
-/// reply, pasted content of unknown provenance, a co-author's paragraphs in a shared doc — the exact leak
-/// that fail-closed speaker separation exists to prevent, and here it would land in the one artifact
-/// that *persists*. So capture accumulates only what passes the insert layer:
+/// The profile may only ever learn text the user **typed or accepted**. So capture accumulates only what
+/// passes the insert layer:
 ///
 /// - typed characters seen at the event tap, and
 /// - accepted-ghost insertions, which go through our own synthetic-key path.

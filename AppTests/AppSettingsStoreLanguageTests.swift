@@ -28,4 +28,17 @@ import NextTypedCore
         store.setLanguageDisabled(.tag("en"), true)
         #expect(Set(defaults.stringArray(forKey: "disabledLanguages") ?? []) == ["*", "en"])
     }
+
+    @Test func writingLanguagesPersistAsTagsAndAnEmptyListRemovesTheKey() {
+        let (store, defaults, name) = freshStore()
+        defer { defaults.removePersistentDomain(forName: name) }
+        #expect(store.writingLanguages.isEmpty)
+
+        store.setWritingLanguages(WritingLanguages(tags: ["de", "en"]))
+        #expect(defaults.stringArray(forKey: "writingLanguages") == ["de", "en"])
+        #expect(AppSettingsStore(defaults: defaults).writingLanguages.tags == ["de", "en"])
+
+        store.setWritingLanguages(WritingLanguages())
+        #expect(defaults.object(forKey: "writingLanguages") == nil)
+    }
 }

@@ -4,7 +4,7 @@ import Foundation
 public enum LanguageSelector: Sendable, Hashable {
     /// One language, compared on the base subtag (`.tag("de")` also matches `de-CH`).
     case tag(String)
-    /// Every language, whatever its tag.
+    /// Every language that has no switch of its own (see ``LanguagePolicy/languagesWithOwnSwitch``).
     case allOthers
 }
 
@@ -28,19 +28,27 @@ public enum LanguageVerdict: Sendable, Equatable {
     case open(LanguageOpenReason)
 }
 
-/// The language off switch as a pure decision. It fails open: only a
-/// confident, unmixed, long enough reading of a switched-off language suppresses anything.
+/// The language off switch as a pure decision. It fails open: only a confident, unmixed, long enough
+/// reading of a switched-off language suppresses anything.
 public struct LanguagePolicy: Sendable, Equatable {
     // The three constants are placeholders until the language-open share of a real typing run is
-    // measured. On the running-thought corpus `NLLanguageRecognizer` with no language constraint
-    // was sure and right in 97.6 % of cases at 20 letters and 100 % from 30, never sure and wrong;
-    // at 10 letters it failed open in 21 %. `minimumLetters` could therefore sit at 20.
+    // measured. On the running-thought corpus `NLLanguageRecognizer` with no language constraint was
+    // sure and right in 97.6 % of cases at 20 letters and 100 % from 30, never sure and wrong; at 10
+    // letters it failed open in 21 %. `minimumLetters` could therefore sit at 20.
     /// Fewer letters than this read as ``LanguageOpenReason/short``.
     public static let minimumLetters = 40
+    /// The shorter floor for a feature that only names the language and suppresses nothing: a pair word
+    /// and its four following words are about 30 letters, and the recognizer was sure and right in
+    /// 97.6 % of cases at 20 letters.
+    public static let minimumLettersToNameLanguage = 20
     /// A top probability below this reads as ``LanguageOpenReason/unsure``.
     public static let minimumConfidence = 0.80
     /// A runner-up probability above this reads as ``LanguageOpenReason/mixed``.
     public static let maximumRunnerUp = 0.30
+
+    /// The base tags that have a switch of their own in General. ``LanguageSelector/allOthers`` never
+    /// applies to these.
+    public static let languagesWithOwnSwitch: Set<String> = ["en", "de"]
 
     public var disabled: Set<LanguageSelector>
 
@@ -70,12 +78,13 @@ public struct LanguagePolicy: Sendable, Equatable {
         }.sorted()
     }
 
-    public func verdict(for reading: LanguageReading?) -> LanguageVerdict {
-        guard let reading, reading.letterCount >= Self.minimumLetters else { return .open(.short) }
+    public func verdict(for reading: LanguageReading?, minimumLetters: Int = LanguagePolicy.minimumLetters) -> LanguageVerdict {
+        guard let reading, reading.letterCount >= minimumLetters else { return .open(.short) }
         guard reading.probability >= Self.minimumConfidence else { return .open(.unsure) }
         guard reading.runnerUpProbability <= Self.maximumRunnerUp else { return .open(.mixed) }
         let base = Self.baseSubtag(reading.tag)
-        let isOff = disabled.contains(.allOthers) || disabled.contains { selector in
+        let allOthersApplies = disabled.contains(.allOthers) && !Self.languagesWithOwnSwitch.contains(base)
+        let isOff = allOthersApplies || disabled.contains { selector in
             if case .tag(let tag) = selector { return Self.baseSubtag(tag) == base }
             return false
         }
@@ -83,7 +92,7 @@ public struct LanguagePolicy: Sendable, Equatable {
     }
 
     /// `de-CH` and `de_CH` become `de`.
-    static func baseSubtag(_ tag: String) -> String {
+    public static func baseSubtag(_ tag: String) -> String {
         SpellLanguagePolicy.baseTag(of: tag).lowercased()
     }
 

@@ -1,8 +1,8 @@
 import Testing
 @testable import NextTypedCore
 
-/// The own-inserted capture buffer — the trust-critical piece. Everything the profile ever
-/// learns comes through here, so the tests are as much about what it CANNOT hold as what it does.
+/// The own-inserted capture buffer — the trust-critical piece. Everything the profile ever learns comes
+/// through here, so the tests are as much about what it CANNOT hold as what it does.
 @Suite struct OwnInsertBufferTests {
 
     @Test func accumulatesTypedCharactersAndAcceptedGhosts() {
